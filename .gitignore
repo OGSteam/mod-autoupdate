@@ -2,3 +2,5 @@
 tmp/*
 /vendor/
 .phpunit.result.cache
+coverage.xml
+coverage/

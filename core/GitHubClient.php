@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/GitHubStreamTransport.php';
+
 /**
  * Structured error raised by the Autoupdate GitHub client.
  *
@@ -43,7 +45,7 @@ final class AutoupdateGitHubClient
             throw new InvalidArgumentException('The GitHub timeout must be positive.');
         }
 
-        $this->transport = $transport ?? [$this, 'streamTransport'];
+        $this->transport = $transport ?? new AutoupdateGitHubStreamTransport();
     }
 
     public function request(string $url): string
@@ -191,38 +193,6 @@ final class AutoupdateGitHubClient
             && (parse_url($firstUrl, PHP_URL_PORT) ?? 443) === (parse_url($secondUrl, PHP_URL_PORT) ?? 443);
     }
 
-    /**
-     * @param array<int, string> $headers
-     * @return array{status: int, body: string|false, headers: array<int, string>}
-     */
-    private function streamTransport(string $url, array $headers, int $timeoutSeconds): array
-    {
-        $context = stream_context_create([
-            'http' => [
-                'method' => 'GET',
-                'header' => implode("\r\n", $headers),
-                'ignore_errors' => true,
-                'timeout' => $timeoutSeconds,
-                'follow_location' => 1,
-                'max_redirects' => 5,
-            ],
-        ]);
-
-        $body = @file_get_contents($url, false, $context);
-        $status = 0;
-
-        foreach ($http_response_header ?? [] as $header) {
-            if (preg_match('#^HTTP/\S+\s+(\d{3})#i', $header, $matches) === 1) {
-                $status = (int)$matches[1];
-            }
-        }
-
-        return [
-            'status' => $status,
-            'body' => $body,
-            'headers' => $http_response_header ?? [],
-        ];
-    }
 }
 
 /**
