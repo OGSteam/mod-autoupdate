@@ -18,9 +18,9 @@ function getRepositorylist(): array|false
     $refresh = time() > ($lastUpdate + $refreshCycle * 3600);
 
     try {
-        $result = autoupdate_github_cache()->fetchJson($requestUrl, $cacheFile, $refresh);
+        $result = autoupdateGithubCache()->fetchJson($requestUrl, $cacheFile, $refresh);
     } catch (AutoupdateGitHubException $exception) {
-        autoupdate_log_github_failure($exception, $requestUrl, false);
+        autoupdateLogGithubFailure($exception, $requestUrl, false);
         mod_set_option('LAST_REPO_LIST', 0);
         return false;
     }
@@ -28,7 +28,7 @@ function getRepositorylist(): array|false
     if ($result['refreshed']) {
         mod_set_option('LAST_REPO_LIST', time());
     } elseif ($result['stale'] && $result['error'] instanceof AutoupdateGitHubException) {
-        autoupdate_log_github_failure($result['error'], $requestUrl, true);
+        autoupdateLogGithubFailure($result['error'], $requestUrl, true);
     }
 
     $repositories = [];
@@ -93,9 +93,9 @@ function getRepositoryVersion(string $repoName): array|string
     $refresh = time() > ($lastUpdate + $refreshCycle * 3600);
 
     try {
-        $result = autoupdate_github_cache()->fetchJson($requestUrl, $cacheFile, $refresh);
+        $result = autoupdateGithubCache()->fetchJson($requestUrl, $cacheFile, $refresh);
     } catch (AutoupdateGitHubException $exception) {
-        autoupdate_log_github_failure($exception, $requestUrl, false);
+        autoupdateLogGithubFailure($exception, $requestUrl, false);
         $log->error($lang['autoupdate_tableau_error1'] . $repoName);
         mod_del_option('LAST_MOD_UPDATE-' . $repoName);
         return '-1';
@@ -104,11 +104,28 @@ function getRepositoryVersion(string $repoName): array|string
     if ($result['refreshed']) {
         mod_set_option('LAST_MOD_UPDATE-' . $repoName, time());
     } elseif ($result['stale'] && $result['error'] instanceof AutoupdateGitHubException) {
-        autoupdate_log_github_failure($result['error'], $requestUrl, true);
+        autoupdateLogGithubFailure($result['error'], $requestUrl, true);
     }
 
+    $versions = autoupdateSelectRepositoryVersions($result['data']);
+
+    if ($versions['release'] === '' && $versions['beta'] === '') {
+        $log->error($lang['autoupdate_tableau_error4'] . ' ' . $repoName);
+        $versions = '-1';
+    }
+
+    return $versions;
+}
+
+/**
+ * @param array<mixed> $releases
+ * @return array{release: string, beta: string|null}
+ */
+function autoupdateSelectRepositoryVersions(array $releases): array
+{
     $versions = ['release' => '', 'beta' => ''];
-    foreach ($result['data'] as $release) {
+
+    foreach ($releases as $release) {
         if (!is_array($release) || !isset($release['tag_name'], $release['prerelease'])) {
             continue;
         }
@@ -118,11 +135,6 @@ function getRepositoryVersion(string $repoName): array|string
         if ($tagName !== '' && version_compare($tagName, $versions[$channel], '>')) {
             $versions[$channel] = $tagName;
         }
-    }
-
-    if ($versions['release'] === '' && $versions['beta'] === '') {
-        $log->error($lang['autoupdate_tableau_error4'] . ' ' . $repoName);
-        return '-1';
     }
 
     if ($versions['beta'] !== '' && version_compare($versions['release'], $versions['beta'], '>')) {
@@ -137,27 +149,27 @@ function getRepositoryVersion(string $repoName): array|string
  *
  * @return string|false
  */
-function github_Request(string $request): string|false
+function githubRequest(string $request): string|false
 {
     try {
-        return autoupdate_github_client()->request($request);
+        return autoupdateGithubClient()->request($request);
     } catch (AutoupdateGitHubException $exception) {
-        autoupdate_log_github_failure($exception, $request, false);
+        autoupdateLogGithubFailure($exception, $request, false);
         return false;
     }
 }
 
-function autoupdate_github_client(): AutoupdateGitHubClient
+function autoupdateGithubClient(): AutoupdateGitHubClient
 {
     return new AutoupdateGitHubClient();
 }
 
-function autoupdate_github_cache(): AutoupdateGitHubCache
+function autoupdateGithubCache(): AutoupdateGitHubCache
 {
-    return new AutoupdateGitHubCache(autoupdate_github_client());
+    return new AutoupdateGitHubCache(autoupdateGithubClient());
 }
 
-function autoupdate_log_github_failure(
+function autoupdateLogGithubFailure(
     AutoupdateGitHubException $exception,
     string $requestUrl,
     bool $usingCachedResponse

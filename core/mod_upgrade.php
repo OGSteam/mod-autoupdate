@@ -53,7 +53,7 @@ if ($user_data['admin'] == 1 || $user_data['coadmin'] == 1) {
             die("Error: Folder /mod/autoupdate/tmp/ must be writeable " . __FILE__ . "(Line: " . __LINE__ . ")");
         }
 
-        $mod_file = github_Request($modzip);
+        $mod_file = githubRequest($modzip);
         if ($mod_file === false || file_put_contents('./mod/autoupdate/tmp/tarball.zip', $mod_file) === false) {
             echo '<p class="og-error">' . $lang['autoupdate_tableau_error1'] . htmlspecialchars($modroot) . '</p>';
         } elseif (file_exists('./mod/autoupdate/tmp/tarball.zip')) {

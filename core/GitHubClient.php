@@ -237,22 +237,23 @@ final class AutoupdateGitHubCache
     /** @return array<mixed>|null */
     private function readValidCache(string $cacheFile): ?array
     {
-        if (!is_readable($cacheFile)) {
-            return null;
+        $data = null;
+
+        if (is_readable($cacheFile)) {
+            $contents = file_get_contents($cacheFile);
+            if ($contents !== false) {
+                try {
+                    $decoded = json_decode($contents, true, 512, JSON_THROW_ON_ERROR);
+                    if (is_array($decoded) && array_is_list($decoded)) {
+                        $data = $decoded;
+                    }
+                } catch (JsonException) {
+                    // Invalid cache entries are ignored and replaced by a remote response.
+                }
+            }
         }
 
-        $contents = file_get_contents($cacheFile);
-        if ($contents === false) {
-            return null;
-        }
-
-        try {
-            $data = json_decode($contents, true, 512, JSON_THROW_ON_ERROR);
-        } catch (JsonException) {
-            return null;
-        }
-
-        return is_array($data) && array_is_list($data) ? $data : null;
+        return $data;
     }
 
     /** @param array<mixed> $data */
