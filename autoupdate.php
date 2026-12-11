@@ -1,5 +1,5 @@
 <?php
-global $lang,$ui_lang,$user_data,$server_config;
+global $lang, $ui_lang, $user_data, $server_config, $log;
 
 /**
  * Autoupdate Controller
@@ -32,18 +32,24 @@ if (!ini_get('allow_url_fopen')) {
 require_once("mod/autoupdate/core/functions.php");
 require_once("mod/autoupdate/lang/" . $ui_lang . "/lang_autoupdate.php");
 require_once("mod/autoupdate/core/mod_list.php");
+require_once("mod/autoupdate/core/UpgradeRequest.php");
 
 /**
  * Défini où se trouve le fichier qui contient les dernières versions des mods.
  * Différent suivant si allow_url_fopen est activé ou non. S'il n'est pas activé, on va chercher le fichier en local après téléchargement.
  */
 
-if (!isset($pub_sub)) {
-    $sub = "overview";
-    $pub_sub = "overview";
-} else {
-    $sub = $pub_sub;
+$allowedSubactions = ['overview', 'mod_upgrade', 'tool_upgrade', 'down', 'admin'];
+$requestedSubaction = is_string($pub_sub ?? null) ? $pub_sub : 'overview';
+if (!in_array($requestedSubaction, $allowedSubactions, true)) {
+    $log->warning('Unknown Autoupdate subaction rejected', [
+        'subaction' => $requestedSubaction,
+        'user_id' => $user_data['id'] ?? 'unknown',
+    ]);
+    $requestedSubaction = 'overview';
 }
+$sub = $requestedSubaction;
+$pub_sub = $sub;
 
 ?>
 
@@ -77,11 +83,6 @@ if (!isset($pub_sub)) {
 
 <br>
 <?php
-if (!isset($pub_sub)) {
-    $sub = 'overview';
-} else {
-    $sub = htmlentities($pub_sub);
-}
 switch ($sub) {
     case 'overview':
         include('view/overview.php');

@@ -31,8 +31,17 @@ function getRepositorylist(): array|false
         autoupdateLogGithubFailure($result['error'], $requestUrl, true);
     }
 
+    return autoupdateMapRepositories($result['data']);
+}
+
+/**
+ * @param array<mixed> $data
+ * @return array<int, array<string, string>>
+ */
+function autoupdateMapRepositories(array $data): array
+{
     $repositories = [];
-    foreach ($result['data'] as $repository) {
+    foreach ($data as $repository) {
         if (!is_array($repository) || !isset($repository['name'], $repository['url'])) {
             continue;
         }
@@ -53,6 +62,31 @@ function getRepositorylist(): array|false
     }
 
     return $repositories;
+}
+
+/** @return array<int, string> */
+function autoupdateCachedRepositoryNames(string $cacheFile = './mod/autoupdate/tmp/repo_list.json'): array
+{
+    if (!is_readable($cacheFile)) {
+        return [];
+    }
+
+    $contents = file_get_contents($cacheFile);
+    if ($contents === false) {
+        return [];
+    }
+
+    try {
+        $data = json_decode($contents, true, 512, JSON_THROW_ON_ERROR);
+    } catch (JsonException) {
+        return [];
+    }
+
+    if (!is_array($data) || !array_is_list($data)) {
+        return [];
+    }
+
+    return array_column(autoupdateMapRepositories($data), 'nom');
 }
 
 /**
