@@ -79,7 +79,7 @@ if ($requestMethod === 'POST') {
 
     $stagingDirectory = AUTOUPDATE_OGSPY_TEMP_DIRECTORY . '-' . bin2hex(random_bytes(8));
     try {
-        $sourceDirectory = autoupdateExtractArchive($archiveFile, $stagingDirectory, false);
+        $sourceDirectory = autoupdateExtractOgspyArchive($archiveFile, $stagingDirectory);
         autoupdateCopyTree($sourceDirectory, '.');
     } catch (Throwable $exception) {
         $log->error('OGSpy archive preparation failed', ['exception' => $exception]);

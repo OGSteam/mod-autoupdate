@@ -8,9 +8,16 @@ final class AutoupdateFilesystemException extends RuntimeException
 function autoupdateInspectArchive(ZipArchive $zip, bool $singleRoot): array
 {
     $root = null;
+    $validEntries = 0;
     for ($index = 0; $index < $zip->numFiles; $index++) {
         $stat = $zip->statIndex($index);
         $name = $stat['name'] ?? '';
+        if (!$singleRoot && ($name === '.' || $name === './')) {
+            continue;
+        }
+        if (!$singleRoot && str_starts_with($name, './')) {
+            $name = substr($name, 2);
+        }
         $parts = explode('/', rtrim($name, '/'));
         if ($name === '' || str_contains($name, '\\') || str_starts_with($name, '/')
             || preg_match('/^[a-zA-Z]:/', $name) === 1
@@ -31,11 +38,12 @@ function autoupdateInspectArchive(ZipArchive $zip, bool $singleRoot): array
                 throw new AutoupdateFilesystemException('Archive has multiple root directories.');
             }
         }
+        $validEntries++;
     }
-    if ($zip->numFiles === 0 || ($singleRoot && $root === null)) {
+    if ($validEntries === 0 || ($singleRoot && $root === null)) {
         throw new AutoupdateFilesystemException('Archive is empty.');
     }
-    return ['root' => $root ?? '', 'entries' => $zip->numFiles];
+    return ['root' => $root ?? '', 'entries' => $validEntries];
 }
 
 function autoupdateExtractArchive(string $archiveFile, string $destination, bool $singleRoot): string
@@ -53,6 +61,24 @@ function autoupdateExtractArchive(string $archiveFile, string $destination, bool
     } finally {
         $zip->close();
     }
+}
+
+function autoupdateExtractModuleArchive(string $archiveFile, string $destination): string
+{
+    $source = autoupdateExtractArchive($archiveFile, $destination, true);
+    if (!is_file($source . '/version.txt')) {
+        throw new AutoupdateFilesystemException('Module archive has no version.txt.');
+    }
+    return $source;
+}
+
+function autoupdateExtractOgspyArchive(string $archiveFile, string $destination): string
+{
+    $source = autoupdateExtractArchive($archiveFile, $destination, false);
+    if (!is_file($source . '/index.php') || !is_file($source . '/install/version.php')) {
+        throw new AutoupdateFilesystemException('OGSpy release archive has an invalid root layout.');
+    }
+    return $source;
 }
 
 function autoupdateCopyTree(string $source, string $destination): void

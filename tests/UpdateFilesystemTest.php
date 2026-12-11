@@ -35,8 +35,37 @@ final class UpdateFilesystemTest extends TestCase
     public function testValidArchiveIsExtractedUnderSingleRoot(): void
     {
         $path = $this->archive(['owner-mod-example/version.txt' => '1.0']);
-        $source = autoupdateExtractArchive($path, $this->directory . '/stage', true);
+        $source = autoupdateExtractModuleArchive($path, $this->directory . '/stage');
         self::assertSame('1.0', file_get_contents($source . '/version.txt'));
+    }
+
+    public function testOgspyReleaseIsDeployedFromArchiveRoot(): void
+    {
+        $path = $this->archive([
+            './index.php' => 'new index',
+            './install/version.php' => 'new version',
+        ]);
+        $source = autoupdateExtractOgspyArchive($path, $this->directory . '/stage');
+        mkdir($this->directory . '/installed');
+        autoupdateCopyTree($source, $this->directory . '/installed');
+        self::assertSame('new index', file_get_contents($this->directory . '/installed/index.php'));
+        self::assertSame('new version', file_get_contents($this->directory . '/installed/install/version.php'));
+        self::assertDirectoryDoesNotExist($this->directory . '/installed/stage');
+    }
+
+    public function testWrongArchiveLayoutIsRejectedForBothDeploymentTypes(): void
+    {
+        $ogspyZipball = $this->archive(['owner-ogspy-sha/index.php' => 'wrong']);
+        try {
+            autoupdateExtractOgspyArchive($ogspyZipball, $this->directory . '/ogspy-stage');
+            self::fail('A GitHub zipball is not an OGSpy release package.');
+        } catch (AutoupdateFilesystemException) {
+            self::assertFileDoesNotExist($this->directory . '/ogspy-stage/index.php');
+        }
+
+        $moduleWithoutVersion = $this->archive(['owner-mod-example/index.php' => 'wrong']);
+        $this->expectException(AutoupdateFilesystemException::class);
+        autoupdateExtractModuleArchive($moduleWithoutVersion, $this->directory . '/module-stage');
     }
 
     public function testMaliciousEntriesAreRejectedBeforeExtraction(): void

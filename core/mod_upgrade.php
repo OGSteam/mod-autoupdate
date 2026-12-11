@@ -87,7 +87,7 @@ if ($requestMethod === 'POST') {
 
     $moduleTempDirectory = AUTOUPDATE_MODULE_TEMP_ROOT . '/stage-' . bin2hex(random_bytes(8));
     try {
-        $sourceDirectory = autoupdateExtractArchive(AUTOUPDATE_MODULE_ARCHIVE, $moduleTempDirectory, true);
+        $sourceDirectory = autoupdateExtractModuleArchive(AUTOUPDATE_MODULE_ARCHIVE, $moduleTempDirectory);
         if (!check_ogspy_version_bcopy(basename($moduleTempDirectory) . '/' . basename($sourceDirectory))) {
             throw new AutoupdateFilesystemException($lang['autoupdate_MaJ_errorversionogspy']);
         }
