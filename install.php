@@ -13,6 +13,7 @@
 if (!defined('IN_SPYOGAME')) {
     die("Hacking attempt");
 }
+require_once __DIR__ . '/core/Config.php';
 // Ajout du module dans la table des mod de OGSpy
 $is_ok = false;
 $mod_folder = "autoupdate";
@@ -20,10 +21,10 @@ $is_ok = install_mod($mod_folder);
 if ($is_ok) {
     //si besoin de créer des tables, a faire ici
     //Options par défaut.
-    mod_set_option("CYCLEMAJ", "24");
-    mod_set_option("MAJ_ALPHA", "0");
-    mod_set_option("MAJ_BETA", "0");
-    mod_set_option("LAST_REPO_LIST", "0");
+    autoupdateEnsureConfigDefaults(
+        static fn(string $name): mixed => mod_get_option($name),
+        static fn(string $name, string $value): bool => mod_set_option($name, $value)
+    );
 } else {
     echo "<script>alert(\"Désolé, un problème a eu lieu pendant l'installation: corrigez les problèmes survenus et réessayez.\");</script>";
 }
