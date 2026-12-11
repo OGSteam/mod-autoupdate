@@ -60,4 +60,22 @@ final class ModListTest extends TestCase
         self::assertSame('3.0.0', $versions['release']);
         self::assertNull($versions['beta']);
     }
+
+    public function testEmptyReleaseListHasNoAvailableVersion(): void
+    {
+        self::assertSame(['release' => '', 'beta' => ''], autoupdateSelectRepositoryVersions([]));
+    }
+
+    public function testUnorderedReleasesSelectHighestVersionInEachChannel(): void
+    {
+        self::assertSame(
+            ['release' => '2.0.0', 'beta' => '2.1.0-beta.2'],
+            autoupdateSelectRepositoryVersions([
+                ['tag_name' => '2.1.0-beta.1', 'prerelease' => true],
+                ['tag_name' => '2.0.0', 'prerelease' => false],
+                ['tag_name' => '2.1.0-beta.2', 'prerelease' => true],
+                ['tag_name' => '1.0.0', 'prerelease' => false],
+            ])
+        );
+    }
 }

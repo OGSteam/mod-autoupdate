@@ -33,6 +33,7 @@ require_once "mod/autoupdate/core/functions.php";
 require_once "mod/autoupdate/lang/" . $ui_lang . "/lang_autoupdate.php";
 require_once "mod/autoupdate/core/mod_list.php";
 require_once "mod/autoupdate/core/UpgradeRequest.php";
+require_once "mod/autoupdate/core/UpdateFilesystem.php";
 
 /**
  * Défini où se trouve le fichier qui contient les dernières versions des mods.

@@ -85,32 +85,26 @@ if ($requestMethod === 'POST') {
         return;
     }
 
-    $zip = new ZipArchive();
-    echo "<table class='og-table og-full-table'>\n<thead>\n";
-    if ($zip->open(AUTOUPDATE_MODULE_ARCHIVE) !== true) {
-        autoupdateDisplayUpgradeError($lang['autoupdate_MaJ_unzipnotok']);
-        echo "</thead></table>\n";
-        return;
+    $moduleTempDirectory = AUTOUPDATE_MODULE_TEMP_ROOT . '/stage-' . bin2hex(random_bytes(8));
+    try {
+        $sourceDirectory = autoupdateExtractModuleArchive(AUTOUPDATE_MODULE_ARCHIVE, $moduleTempDirectory);
+        if (!check_ogspy_version_bcopy(basename($moduleTempDirectory) . '/' . basename($sourceDirectory))) {
+            throw new AutoupdateFilesystemException($lang['autoupdate_MaJ_errorversionogspy']);
+        }
+        autoupdateApplyDirectory($sourceDirectory, './mod/' . $modRoot);
+        echo '<p>' . htmlspecialchars($lang['autoupdate_MaJ_unzipok'], ENT_QUOTES, 'UTF-8') . '</p>';
+        echo upgrade_ogspy_mod($modRoot);
+    } catch (Throwable $exception) {
+        $log->error('Module update failed', ['module' => $modRoot, 'exception' => $exception]);
+        autoupdateDisplayUpgradeError($exception->getMessage());
+    } finally {
+        if (is_dir($moduleTempDirectory)) {
+            autoupdateRemoveTree($moduleTempDirectory);
+        }
+        if (is_file(AUTOUPDATE_MODULE_ARCHIVE)) {
+            unlink(AUTOUPDATE_MODULE_ARCHIVE);
+        }
     }
-
-    echo '<tr><th>' . $lang['autoupdate_MaJ_downok'] . "</th></tr>\n</thead>\n";
-    $moduleTempDirectory = AUTOUPDATE_MODULE_TEMP_ROOT . '/' . $modRoot;
-    $zip->extractTo($moduleTempDirectory . '/');
-    $zip->close();
-    unlink(AUTOUPDATE_MODULE_ARCHIVE);
-
-    $directories = glob($moduleTempDirectory . '/*-' . $modRoot . '*', GLOB_ONLYDIR);
-    $sourceDirectory = $directories[0] ?? null;
-    if (!is_string($sourceDirectory) || !check_ogspy_version_bcopy($modRoot . '/' . basename($sourceDirectory))) {
-        autoupdateDisplayUpgradeError($lang['autoupdate_MaJ_errorversionogspy']);
-        echo '</table>';
-        return;
-    }
-
-    rcopy($sourceDirectory, './mod/' . $modRoot);
-    rrmdir($moduleTempDirectory);
-    echo "<tbody>\n<tr><td>" . $lang['autoupdate_MaJ_unzipok'] . "</td></tr>\n";
-    echo '<tr><td>' . upgrade_ogspy_mod($modRoot) . "</td></tr>\n</tbody>\n</table>\n";
 } else {
     $csrfToken = token::staticGetToken(600, 'autoupdate_mod_upgrade');
     ?>
