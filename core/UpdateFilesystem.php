@@ -1,5 +1,9 @@
 <?php
 
+final class AutoupdateFilesystemException extends RuntimeException
+{
+}
+
 /** @return array{root: string, entries: int} */
 function autoupdateInspectArchive(ZipArchive $zip, bool $singleRoot): array
 {
@@ -12,24 +16,24 @@ function autoupdateInspectArchive(ZipArchive $zip, bool $singleRoot): array
             || preg_match('/^[a-zA-Z]:/', $name) === 1
             || in_array('..', $parts, true) || in_array('.', $parts, true)
             || in_array('', $parts, true)) {
-            throw new RuntimeException('Unsafe archive entry.');
+            throw new AutoupdateFilesystemException('Unsafe archive entry.');
         }
         $attributes = 0;
         $operatingSystem = 0;
         $zip->getExternalAttributesIndex($index, $operatingSystem, $attributes);
         $mode = ($attributes >> 16) & 0170000;
         if ($mode !== 0 && $mode !== 0100000 && $mode !== 0040000) {
-            throw new RuntimeException('Archive contains a link or special file.');
+            throw new AutoupdateFilesystemException('Archive contains a link or special file.');
         }
         if ($singleRoot) {
             $root ??= $parts[0];
             if ($root !== $parts[0]) {
-                throw new RuntimeException('Archive has multiple root directories.');
+                throw new AutoupdateFilesystemException('Archive has multiple root directories.');
             }
         }
     }
     if ($zip->numFiles === 0 || ($singleRoot && $root === null)) {
-        throw new RuntimeException('Archive is empty.');
+        throw new AutoupdateFilesystemException('Archive is empty.');
     }
     return ['root' => $root ?? '', 'entries' => $zip->numFiles];
 }
@@ -38,12 +42,12 @@ function autoupdateExtractArchive(string $archiveFile, string $destination, bool
 {
     $zip = new ZipArchive();
     if ($zip->open($archiveFile) !== true) {
-        throw new RuntimeException('Archive cannot be opened.');
+        throw new AutoupdateFilesystemException('Archive cannot be opened.');
     }
     try {
         $info = autoupdateInspectArchive($zip, $singleRoot);
         if (!mkdir($destination, 0700, true) || !$zip->extractTo($destination)) {
-            throw new RuntimeException('Archive extraction failed.');
+            throw new AutoupdateFilesystemException('Archive extraction failed.');
         }
         return $singleRoot ? $destination . '/' . $info['root'] : $destination;
     } finally {
@@ -54,11 +58,11 @@ function autoupdateExtractArchive(string $archiveFile, string $destination, bool
 function autoupdateCopyTree(string $source, string $destination): void
 {
     if (is_link($source) || is_link($destination)) {
-        throw new RuntimeException('Links are not allowed in updates.');
+        throw new AutoupdateFilesystemException('Links are not allowed in updates.');
     }
     if (is_dir($source)) {
         if (!is_dir($destination) && !mkdir($destination, 0700, true)) {
-            throw new RuntimeException('Cannot create update directory.');
+            throw new AutoupdateFilesystemException('Cannot create update directory.');
         }
         foreach (new DirectoryIterator($source) as $entry) {
             if (!$entry->isDot()) {
@@ -66,7 +70,7 @@ function autoupdateCopyTree(string $source, string $destination): void
             }
         }
     } elseif (!copy($source, $destination)) {
-        throw new RuntimeException('Cannot copy update file.');
+        throw new AutoupdateFilesystemException('Cannot copy update file.');
     }
 }
 
@@ -101,13 +105,13 @@ function autoupdateApplyDirectory(string $source, string $target, ?callable $cop
         }
         $copier($source, $candidate);
         if ($hadTarget && !rename($target, $backup)) {
-            throw new RuntimeException('Cannot back up installed directory.');
+            throw new AutoupdateFilesystemException('Cannot back up installed directory.');
         }
         if (!rename($candidate, $target)) {
             if ($hadTarget) {
                 rename($backup, $target);
             }
-            throw new RuntimeException('Cannot activate update.');
+            throw new AutoupdateFilesystemException('Cannot activate update.');
         }
         if ($hadTarget) {
             autoupdateRemoveTree($backup);

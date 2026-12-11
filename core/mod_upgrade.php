@@ -89,7 +89,7 @@ if ($requestMethod === 'POST') {
     try {
         $sourceDirectory = autoupdateExtractArchive(AUTOUPDATE_MODULE_ARCHIVE, $moduleTempDirectory, true);
         if (!check_ogspy_version_bcopy(basename($moduleTempDirectory) . '/' . basename($sourceDirectory))) {
-            throw new RuntimeException($lang['autoupdate_MaJ_errorversionogspy']);
+            throw new AutoupdateFilesystemException($lang['autoupdate_MaJ_errorversionogspy']);
         }
         autoupdateApplyDirectory($sourceDirectory, './mod/' . $modRoot);
         echo '<p>' . htmlspecialchars($lang['autoupdate_MaJ_unzipok'], ENT_QUOTES, 'UTF-8') . '</p>';
