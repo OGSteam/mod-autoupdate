@@ -119,6 +119,52 @@ final class UpdateFilesystemTest extends TestCase
         self::assertSame('old', file_get_contents($backup . '/old.txt'));
     }
 
+    public function testFirstModuleInstallActivatesDirectoryAndRunsInstallStep(): void
+    {
+        mkdir($this->directory . '/source');
+        file_put_contents($this->directory . '/source/version.txt', 'new');
+        file_put_contents($this->directory . '/source/install.php', '<?php');
+        file_put_contents($this->directory . '/source/obsolete.list', "removed.php\n");
+        $installRan = false;
+
+        $backup = autoupdateApplyDirectory(
+            $this->directory . '/source',
+            $this->directory . '/target',
+            null,
+            function () use (&$installRan): void {
+                self::assertSame('new', file_get_contents($this->directory . '/target/version.txt'));
+                self::assertFileExists($this->directory . '/target/install.php');
+                $installRan = true;
+            }
+        );
+
+        self::assertNull($backup);
+        self::assertTrue($installRan);
+        self::assertSame([], glob($this->directory . '/target.backup-*'));
+    }
+
+    public function testFirstModuleInstallFailureRemovesActivatedDirectory(): void
+    {
+        mkdir($this->directory . '/source');
+        file_put_contents($this->directory . '/source/version.txt', 'new');
+
+        try {
+            autoupdateApplyDirectory(
+                $this->directory . '/source',
+                $this->directory . '/target',
+                null,
+                static function (): never {
+                    throw new AutoupdateFilesystemException('Install script failed.');
+                }
+            );
+            self::fail('Install failure was expected.');
+        } catch (AutoupdateFilesystemException $exception) {
+            self::assertSame('Install script failed.', $exception->getMessage());
+        }
+        self::assertDirectoryDoesNotExist($this->directory . '/target');
+        self::assertSame([], glob($this->directory . '/target.candidate-*'));
+    }
+
     public function testPartialCopyFailureLeavesInstallationUntouched(): void
     {
         mkdir($this->directory . '/source');
