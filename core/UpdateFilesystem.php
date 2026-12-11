@@ -256,6 +256,12 @@ function autoupdateListUpdateFiles(string $root): array
     return $files;
 }
 
+function autoupdateIsModulePath(string $relative): bool
+{
+    $path = strtolower($relative);
+    return $path === 'mod' || str_starts_with($path, 'mod/');
+}
+
 function autoupdateReplaceFile(string $source, string $destination): void
 {
     $temporary = $destination . '.autoupdate-' . bin2hex(random_bytes(6));
@@ -293,8 +299,16 @@ function autoupdateApplyOverlay(
     ?callable $replaceFile = null
 ): string {
     $replaceFile ??= autoupdateReplaceFile(...);
-    $files = autoupdateListUpdateFiles($source);
+    $files = array_values(array_filter(
+        autoupdateListUpdateFiles($source),
+        static fn(string $relative): bool => !autoupdateIsModulePath($relative)
+    ));
     $obsolete = autoupdateReadObsoleteFiles($source, 'install/obsolete.list');
+    foreach ($obsolete as $relative) {
+        if (autoupdateIsModulePath($relative)) {
+            throw new AutoupdateFilesystemException('OGSpy release cannot remove module files.');
+        }
+    }
     $affected = array_merge($files, $obsolete);
     autoupdateValidateOverlayTargets($affected, $target);
     $backup = $backupRoot . '/ogspy-' . bin2hex(random_bytes(8));

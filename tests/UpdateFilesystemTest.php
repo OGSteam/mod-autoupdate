@@ -233,6 +233,45 @@ final class UpdateFilesystemTest extends TestCase
         self::assertSame(['install/version.php'], json_decode(file_get_contents($backup . '/new-files.json'), true));
     }
 
+    public function testOgspyUpdateLeavesInstalledModulesAndStagingUntouched(): void
+    {
+        $target = $this->directory . '/ogspy';
+        $source = $target . '/mod/autoupdate/tmp/stage';
+        mkdir($source . '/mod/autoupdate', 0700, true);
+        mkdir($source . '/mod/xtense', 0700, true);
+        file_put_contents($source . '/index.php', 'new core');
+        file_put_contents($source . '/mod/autoupdate/autoupdate.php', 'bundled autoupdate');
+        file_put_contents($source . '/mod/xtense/xtense.php', 'bundled xtense');
+        file_put_contents($target . '/index.php', 'old core');
+        file_put_contents($target . '/mod/autoupdate/autoupdate.php', 'installed autoupdate');
+        mkdir($target . '/mod/xtense');
+        file_put_contents($target . '/mod/xtense/xtense.php', 'installed xtense');
+
+        $backup = autoupdateApplyOverlay($source, $target, $this->directory . '/backups');
+
+        self::assertSame('new core', file_get_contents($target . '/index.php'));
+        self::assertSame('installed autoupdate', file_get_contents($target . '/mod/autoupdate/autoupdate.php'));
+        self::assertSame('installed xtense', file_get_contents($target . '/mod/xtense/xtense.php'));
+        self::assertFileExists($source . '/index.php');
+        self::assertFileDoesNotExist($backup . '/files/mod/autoupdate/autoupdate.php');
+    }
+
+    public function testOgspyObsoleteListCannotRemoveModuleFiles(): void
+    {
+        mkdir($this->directory . '/source/install', 0700, true);
+        mkdir($this->directory . '/target/mod/autoupdate', 0700, true);
+        file_put_contents($this->directory . '/source/index.php', 'new');
+        file_put_contents($this->directory . '/source/install/obsolete.list', "mod/autoupdate/autoupdate.php\n");
+        file_put_contents($this->directory . '/target/mod/autoupdate/autoupdate.php', 'installed');
+
+        $this->expectException(AutoupdateFilesystemException::class);
+        try {
+            autoupdateApplyOverlay($this->directory . '/source', $this->directory . '/target', $this->directory . '/backups');
+        } finally {
+            self::assertSame('installed', file_get_contents($this->directory . '/target/mod/autoupdate/autoupdate.php'));
+        }
+    }
+
     public function testModuleObsoleteListRemovesOnlyNamedFilesAndKeepsOriginalBackup(): void
     {
         mkdir($this->directory . '/source');
