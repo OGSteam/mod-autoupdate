@@ -18,10 +18,13 @@ $shapeDenial = autoupdateValidateUpgradeShape($user_data, $requestInput, 'mod');
 if ($shapeDenial !== null) {
     $denial = $shapeDenial;
 } else {
-    $trustedModules = array_values(array_filter(
-        autoupdateCachedRepositoryNames(),
-        static fn(string $name): bool => $name !== 'ogspy'
-    ));
+    $trustedModules = array_values(array_unique(array_merge(
+        ['autoupdate'],
+        array_filter(
+            autoupdateCachedRepositoryNames(),
+            static fn(string $name): bool => $name !== 'ogspy'
+        )
+    )));
 
     $denial = $requestMethod === 'POST'
         ? autoupdateValidateUpgradeExecution(
@@ -45,6 +48,10 @@ $modRoot = autoupdateResolveTrustedIdentifier($identifier, $trustedModules);
 if ($modRoot === null) {
     autoupdateLogUpgradeDenial('invalid_identifier', 'mod', $identifier);
     autoupdateDisplayUpgradeError(autoupdateUpgradeDenialMessage('invalid_identifier'));
+    return;
+}
+if (autoupdateBlockedBySelfUpdate($requiredVersion = autoupdateRequiredSelfUpdate(), $modRoot)) {
+    autoupdateDisplaySelfUpdateRequired($requiredVersion, $lang);
     return;
 }
 $modTag = (string)$requestInput['tag'];

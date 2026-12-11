@@ -34,6 +34,10 @@ if ($denial !== null) {
     autoupdateDisplayUpgradeError(autoupdateUpgradeDenialMessage($denial));
     return;
 }
+if (autoupdateBlockedBySelfUpdate($requiredVersion = autoupdateRequiredSelfUpdate(), AUTOUPDATE_OGSPY_TARGET)) {
+    autoupdateDisplaySelfUpdateRequired($requiredVersion, $lang);
+    return;
+}
 
 $toolRoot = AUTOUPDATE_OGSPY_TARGET;
 $toolTag = (string)$requestInput['tag'];

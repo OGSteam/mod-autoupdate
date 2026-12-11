@@ -17,6 +17,10 @@ if (!defined('IN_SPYOGAME')) {
 require_once("views/page_header.php");
 
 if ($user_data['admin'] == 1 || $user_data['coadmin'] == 1) {
+    if (($requiredVersion = autoupdateRequiredSelfUpdate()) !== null) {
+        autoupdateDisplaySelfUpdateRequired($requiredVersion, $lang);
+        return;
+    }
 
     // Récupérer la liste des modules installés
     $sql = "SELECT title,root,version from " . TABLE_MOD;

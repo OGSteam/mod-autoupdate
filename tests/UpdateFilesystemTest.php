@@ -165,6 +165,27 @@ final class UpdateFilesystemTest extends TestCase
         self::assertSame([], glob($this->directory . '/target.candidate-*'));
     }
 
+    public function testAutoupdateCanUpdateItselfFromStagingInsideItsDirectory(): void
+    {
+        $target = $this->directory . '/autoupdate';
+        $source = $target . '/tmp/stage/repository';
+        mkdir($source, 0700, true);
+        file_put_contents($target . '/version.txt', 'old');
+        file_put_contents($source . '/version.txt', 'new');
+
+        $backup = autoupdateApplyDirectory(
+            $source,
+            $target,
+            null,
+            static function () use ($target): void {
+                self::assertSame('new', file_get_contents($target . '/version.txt'));
+            }
+        );
+
+        self::assertSame('old', file_get_contents($backup . '/version.txt'));
+        self::assertSame('new', file_get_contents($target . '/version.txt'));
+    }
+
     public function testPartialCopyFailureLeavesInstallationUntouched(): void
     {
         mkdir($this->directory . '/source');

@@ -18,6 +18,8 @@ Autoupdate utilise l'accès public de GitHub. Il récupère toutes les pages de 
 Une version peut fournir un fichier `obsolete.list` à la racine d'un module, ou `install/obsolete.list` pour OGSpy. Chaque ligne contient le chemin relatif d'un fichier à retirer. Les lignes vides et celles qui commencent par `#` sont ignorées. Les fichiers absents de cette liste sont conservés, même s'ils ne figurent plus dans l'archive. Les chemins sont vérifiés avant la mise à jour ; les fichiers retirés restent dans la sauvegarde et sont restaurés si la mise à jour échoue. Pour OGSpy, la liste ne peut désigner que des fichiers, pas des répertoires.
 
 La mise à jour d'OGSpy extrait d'abord l'archive dans un répertoire temporaire, puis copie les fichiers du cœur. Elle ignore entièrement `mod/`, même si l'archive contient des modules. Les modules installés se mettent à jour séparément.
+
+Lorsqu'une version stable plus récente d'Autoupdate est détectée, les autres installations et mises à jour sont bloquées jusqu'à sa mise à jour. Les préversions ne déclenchent pas ce blocage.
 ## Pour nous contacter
 
 * [Forum OGSteam](https://forum.ogsteam.eu) : Vous y trouverez notre équipe de support ainsi que l'invitation vers notre salon Discord
@@ -48,6 +50,8 @@ The module is available in Franch, English, Spanish, Italian, Portuguese.
 A release may provide `obsolete.list` at the module root, or `install/obsolete.list` for OGSpy. Each line names one relative path to remove; empty lines and lines beginning with `#` are ignored. Files not listed remain installed even when absent from the archive. Paths are validated before deployment, and removed files remain in the backup for rollback. OGSpy entries must name files, not directories.
 
 An OGSpy update extracts the release into a temporary directory before copying core files. It leaves the entire `mod/` directory untouched, even when the release bundles modules. Installed modules are updated separately.
+
+When a newer stable Autoupdate release is detected, other installations and updates are blocked until Autoupdate is updated. Prereleases do not trigger this block.
 
 ## Contribution guidelines
 
