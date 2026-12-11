@@ -20,8 +20,28 @@ function autoupdateValidateUpgradeSelection(
         return $denial;
     }
 
-    if (!in_array($input[$kind], $allowedIdentifiers, true)) {
+    if (autoupdateResolveTrustedIdentifier($input[$kind], $allowedIdentifiers) === null) {
         return 'invalid_identifier';
+    }
+
+    return null;
+}
+
+/**
+ * Return the canonical identifier from the trusted list, never the request value.
+ *
+ * @param array<int, string> $allowedIdentifiers
+ */
+function autoupdateResolveTrustedIdentifier(mixed $requestedIdentifier, array $allowedIdentifiers): ?string
+{
+    if (!is_string($requestedIdentifier)) {
+        return null;
+    }
+
+    foreach ($allowedIdentifiers as $trustedIdentifier) {
+        if (hash_equals($trustedIdentifier, $requestedIdentifier)) {
+            return $trustedIdentifier;
+        }
     }
 
     return null;

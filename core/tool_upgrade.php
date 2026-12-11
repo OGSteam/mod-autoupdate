@@ -4,6 +4,10 @@ use Ogsteam\Ogspy\Model\Config_Model;
 
 global $lang, $user_data, $log, $db, $table_prefix;
 
+const AUTOUPDATE_OGSPY_TARGET = 'ogspy';
+const AUTOUPDATE_OGSPY_ARCHIVE = './mod/autoupdate/tmp/ogspy.zip';
+const AUTOUPDATE_OGSPY_TEMP_DIRECTORY = './mod/autoupdate/tmp/ogspy';
+
 if (!defined('IN_SPYOGAME')) {
     die('Hacking attempt');
 }
@@ -13,7 +17,7 @@ require_once 'views/page_header.php';
 $requestMethod = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $requestInput = $requestMethod === 'POST' ? $_POST : $_GET;
 $identifier = $requestInput['tool'] ?? null;
-$trustedTools = ['ogspy'];
+$trustedTools = [AUTOUPDATE_OGSPY_TARGET];
 
 $denial = $requestMethod === 'POST'
     ? autoupdateValidateUpgradeExecution(
@@ -32,7 +36,7 @@ if ($denial !== null) {
     return;
 }
 
-$toolRoot = (string)$requestInput['tool'];
+$toolRoot = AUTOUPDATE_OGSPY_TARGET;
 $toolTag = (string)$requestInput['tag'];
 $versions = getRepositoryVersion('ogspy');
 
@@ -66,7 +70,7 @@ if ($requestMethod === 'POST') {
     echo '<tr><td>' . $lang['autoupdate_MaJ_startdownload'] . "</td></tr>\n";
 
     $archive = githubRequest($downloadUrl);
-    $archiveFile = './mod/autoupdate/tmp/' . $toolRoot . '.zip';
+    $archiveFile = AUTOUPDATE_OGSPY_ARCHIVE;
     if ($archive === false || file_put_contents($archiveFile, $archive) === false) {
         autoupdateDisplayUpgradeError($lang['autoupdate_tableau_error1'] . $toolRoot);
         echo '</tbody></table>';
@@ -81,11 +85,11 @@ if ($requestMethod === 'POST') {
     }
 
     echo '<tr><td>' . $lang['autoupdate_MaJ_downok'] . "</td></tr>\n";
-    $zip->extractTo('./mod/autoupdate/tmp/' . $toolRoot . '/');
+    $zip->extractTo(AUTOUPDATE_OGSPY_TEMP_DIRECTORY . '/');
     $zip->close();
     unlink($archiveFile);
-    rcopy('./mod/autoupdate/tmp/' . $toolRoot, '.');
-    rrmdir('./mod/autoupdate/tmp/' . $toolRoot);
+    rcopy(AUTOUPDATE_OGSPY_TEMP_DIRECTORY, '.');
+    rrmdir(AUTOUPDATE_OGSPY_TEMP_DIRECTORY);
 
     $configModel = new Config_Model();
     $configModel->update_one(0, 'debug_log');

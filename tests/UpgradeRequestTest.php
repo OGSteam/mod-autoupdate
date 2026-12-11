@@ -163,6 +163,21 @@ final class UpgradeRequestTest extends TestCase
         ));
     }
 
+    public function testResolverReturnsTheCanonicalTrustedValue(): void
+    {
+        $trustedIdentifier = implode('', ['pro', 'duction']);
+        $requestedIdentifier = substr(' production', 1);
+
+        $resolved = autoupdateResolveTrustedIdentifier(
+            $requestedIdentifier,
+            [$trustedIdentifier]
+        );
+
+        self::assertSame($trustedIdentifier, $resolved);
+        self::assertNull(autoupdateResolveTrustedIdentifier('../production', [$trustedIdentifier]));
+        self::assertNull(autoupdateResolveTrustedIdentifier([], [$trustedIdentifier]));
+    }
+
     public function testEveryDenialHasAControlledMessage(): void
     {
         $denials = [

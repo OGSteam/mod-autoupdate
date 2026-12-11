@@ -39,7 +39,12 @@ if ($denial !== null) {
     return;
 }
 
-$modRoot = (string)$requestInput['mod'];
+$modRoot = autoupdateResolveTrustedIdentifier($identifier, $trustedModules);
+if ($modRoot === null) {
+    autoupdateLogUpgradeDenial('invalid_identifier', 'mod', $identifier);
+    autoupdateDisplayUpgradeError(autoupdateUpgradeDenialMessage('invalid_identifier'));
+    return;
+}
 $modTag = (string)$requestInput['tag'];
 $versions = getRepositoryVersion($modRoot);
 
@@ -67,10 +72,7 @@ if ($requestMethod === 'POST') {
         return;
     }
 
-    $downloadUrl = 'https://api.github.com/repos/'
-        . $repository['owner']
-        . '/mod-'
-        . $modRoot
+    $downloadUrl = $repository['resource_uri']
         . '/zipball/'
         . $targetVersion;
 

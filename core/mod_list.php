@@ -8,6 +8,8 @@
 
 require_once __DIR__ . '/GitHubClient.php';
 
+const AUTOUPDATE_GITHUB_ORGANIZATION = 'OGSteam';
+
 /** @return array<int, array<string, string>>|false */
 function getRepositorylist(): array|false
 {
@@ -42,22 +44,27 @@ function autoupdateMapRepositories(array $data): array
 {
     $repositories = [];
     foreach ($data as $repository) {
-        if (!is_array($repository) || !isset($repository['name'], $repository['url'])) {
+        if (!is_array($repository) || !isset($repository['name'])) {
             continue;
         }
 
-        $repositoryName = (string)$repository['name'];
-        if (str_starts_with($repositoryName, 'mod-')) {
-            $repositoryName = substr($repositoryName, 4);
-        } elseif ($repositoryName !== 'ogspy') {
+        $githubRepositoryName = (string)$repository['name'];
+        if ($githubRepositoryName === 'ogspy') {
+            $repositoryName = 'ogspy';
+        } elseif (preg_match('/^mod-([a-zA-Z0-9][a-zA-Z0-9._-]{0,95})$/D', $githubRepositoryName, $matches) === 1) {
+            $repositoryName = $matches[1];
+        } else {
             continue;
         }
 
         $repositories[] = [
             'nom' => $repositoryName,
             'description' => (string)($repository['description'] ?? ''),
-            'resource_uri' => (string)$repository['url'],
-            'owner' => 'OGSteam',
+            'resource_uri' => 'https://api.github.com/repos/'
+                . AUTOUPDATE_GITHUB_ORGANIZATION
+                . '/'
+                . $githubRepositoryName,
+            'owner' => AUTOUPDATE_GITHUB_ORGANIZATION,
         ];
     }
 
