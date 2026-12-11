@@ -6,6 +6,36 @@ require_once __DIR__ . '/../core/mod_list.php';
 
 final class ModListTest extends TestCase
 {
+    public function testRepositoryMapOnlyTrustsOgsteamModuleNamingConvention(): void
+    {
+        $repositories = autoupdateMapRepositories([
+            [
+                'name' => 'mod-production',
+                'url' => 'https://api.github.com/repos/attacker/mod-production',
+                'description' => 'Production module',
+            ],
+            ['name' => 'production'],
+            ['name' => 'mod-../config'],
+            ['name' => 'other-tool'],
+            ['name' => 'ogspy'],
+        ]);
+
+        self::assertSame([
+            [
+                'nom' => 'production',
+                'description' => 'Production module',
+                'resource_uri' => 'https://api.github.com/repos/OGSteam/mod-production',
+                'owner' => 'OGSteam',
+            ],
+            [
+                'nom' => 'ogspy',
+                'description' => '',
+                'resource_uri' => 'https://api.github.com/repos/OGSteam/ogspy',
+                'owner' => 'OGSteam',
+            ],
+        ], $repositories);
+    }
+
     public function testSelectRepositoryVersionsFindsHighestStableAndPrerelease(): void
     {
         $versions = autoupdateSelectRepositoryVersions([

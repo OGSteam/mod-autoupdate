@@ -8,6 +8,8 @@
 
 require_once __DIR__ . '/GitHubClient.php';
 
+const AUTOUPDATE_GITHUB_ORGANIZATION = 'OGSteam';
+
 /** @return array<int, array<string, string>>|false */
 function getRepositorylist(): array|false
 {
@@ -31,28 +33,64 @@ function getRepositorylist(): array|false
         autoupdateLogGithubFailure($result['error'], $requestUrl, true);
     }
 
+    return autoupdateMapRepositories($result['data']);
+}
+
+/**
+ * @param array<mixed> $data
+ * @return array<int, array<string, string>>
+ */
+function autoupdateMapRepositories(array $data): array
+{
     $repositories = [];
-    foreach ($result['data'] as $repository) {
-        if (!is_array($repository) || !isset($repository['name'], $repository['url'])) {
+    foreach ($data as $repository) {
+        if (!is_array($repository) || !isset($repository['name'])) {
             continue;
         }
 
-        $repositoryName = (string)$repository['name'];
-        if (str_starts_with($repositoryName, 'mod-')) {
-            $repositoryName = substr($repositoryName, 4);
-        } elseif ($repositoryName !== 'ogspy') {
+        $githubRepositoryName = (string)$repository['name'];
+        if ($githubRepositoryName === 'ogspy') {
+            $repositoryName = 'ogspy';
+        } elseif (preg_match('/^mod-([a-zA-Z0-9][a-zA-Z0-9._-]{0,95})$/D', $githubRepositoryName, $matches) === 1) {
+            $repositoryName = $matches[1];
+        } else {
             continue;
         }
 
         $repositories[] = [
             'nom' => $repositoryName,
             'description' => (string)($repository['description'] ?? ''),
-            'resource_uri' => (string)$repository['url'],
-            'owner' => 'OGSteam',
+            'resource_uri' => 'https://api.github.com/repos/'
+                . AUTOUPDATE_GITHUB_ORGANIZATION
+                . '/'
+                . $githubRepositoryName,
+            'owner' => AUTOUPDATE_GITHUB_ORGANIZATION,
         ];
     }
 
     return $repositories;
+}
+
+/** @return array<int, string> */
+function autoupdateCachedRepositoryNames(string $cacheFile = './mod/autoupdate/tmp/repo_list.json'): array
+{
+    $repositoryNames = [];
+    if (is_readable($cacheFile)) {
+        $contents = file_get_contents($cacheFile);
+        if ($contents !== false) {
+            try {
+                $data = json_decode($contents, true, 512, JSON_THROW_ON_ERROR);
+            } catch (JsonException) {
+                $data = null;
+            }
+
+            if (is_array($data) && array_is_list($data)) {
+                $repositoryNames = array_column(autoupdateMapRepositories($data), 'nom');
+            }
+        }
+    }
+
+    return $repositoryNames;
 }
 
 /**
