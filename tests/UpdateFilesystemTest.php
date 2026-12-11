@@ -112,10 +112,11 @@ final class UpdateFilesystemTest extends TestCase
         mkdir($this->directory . '/target');
         file_put_contents($this->directory . '/source/new.txt', 'new');
         file_put_contents($this->directory . '/target/old.txt', 'old');
-        autoupdateApplyDirectory($this->directory . '/source', $this->directory . '/target');
+        $backup = autoupdateApplyDirectory($this->directory . '/source', $this->directory . '/target');
         self::assertSame('old', file_get_contents($this->directory . '/target/old.txt'));
         self::assertSame('new', file_get_contents($this->directory . '/target/new.txt'));
-        self::assertSame([], glob($this->directory . '/target.backup-*'));
+        self::assertIsString($backup);
+        self::assertSame('old', file_get_contents($backup . '/old.txt'));
     }
 
     public function testPartialCopyFailureLeavesInstallationUntouched(): void
@@ -143,5 +144,115 @@ final class UpdateFilesystemTest extends TestCase
         self::assertSame('old', file_get_contents($this->directory . '/target/old.txt'));
         self::assertFileDoesNotExist($this->directory . '/target/new.txt');
         self::assertSame([], glob($this->directory . '/target.candidate-*'));
+    }
+
+    public function testModuleMigrationFailureRestoresPreviousDirectory(): void
+    {
+        mkdir($this->directory . '/source');
+        mkdir($this->directory . '/target');
+        file_put_contents($this->directory . '/source/version.txt', 'new');
+        file_put_contents($this->directory . '/target/version.txt', 'old');
+
+        try {
+            autoupdateApplyDirectory(
+                $this->directory . '/source',
+                $this->directory . '/target',
+                null,
+                static function (): never {
+                    throw new AutoupdateFilesystemException('Migration failed.');
+                }
+            );
+            self::fail('Migration failure was expected.');
+        } catch (AutoupdateFilesystemException $exception) {
+            self::assertSame('Migration failed.', $exception->getMessage());
+        }
+        self::assertSame('old', file_get_contents($this->directory . '/target/version.txt'));
+    }
+
+    public function testOgspyOverlayKeepsRecoverableBackup(): void
+    {
+        mkdir($this->directory . '/source/install', 0700, true);
+        mkdir($this->directory . '/target/install', 0700, true);
+        file_put_contents($this->directory . '/source/index.php', 'new');
+        file_put_contents($this->directory . '/source/install/version.php', 'new version');
+        file_put_contents($this->directory . '/target/index.php', 'old');
+        $backup = autoupdateApplyOverlay(
+            $this->directory . '/source',
+            $this->directory . '/target',
+            $this->directory . '/backups'
+        );
+        self::assertSame('new', file_get_contents($this->directory . '/target/index.php'));
+        self::assertSame('new version', file_get_contents($this->directory . '/target/install/version.php'));
+        self::assertSame('old', file_get_contents($backup . '/index.php'));
+        self::assertSame(['install/version.php'], json_decode(file_get_contents($backup . '/new-files.json'), true));
+    }
+
+    public function testOgspyPartialCopyAndMigrationFailuresRestoreFiles(): void
+    {
+        foreach (['copy', 'migration'] as $failure) {
+            mkdir($this->directory . '/source');
+            mkdir($this->directory . '/target');
+            file_put_contents($this->directory . '/source/index.php', 'new');
+            file_put_contents($this->directory . '/source/other.php', 'new');
+            file_put_contents($this->directory . '/target/index.php', 'old');
+            $copies = 0;
+            try {
+                autoupdateApplyOverlay(
+                    $this->directory . '/source',
+                    $this->directory . '/target',
+                    $this->directory . '/backups',
+                    $failure === 'migration' ? static function (): never {
+                        throw new AutoupdateFilesystemException('Migration failed.');
+                    } : null,
+                    $failure === 'copy' ? static function (string $source, string $target) use (&$copies): void {
+                        autoupdateReplaceFile($source, $target);
+                        if (++$copies === 1) {
+                            throw new AutoupdateFilesystemException('Copy failed.');
+                        }
+                    } : null
+                );
+                self::fail('Failure was expected.');
+            } catch (AutoupdateFilesystemException) {
+                self::assertSame('old', file_get_contents($this->directory . '/target/index.php'));
+                self::assertFileDoesNotExist($this->directory . '/target/other.php');
+            }
+            autoupdateRemoveTree($this->directory . '/source');
+            autoupdateRemoveTree($this->directory . '/target');
+        }
+    }
+
+    public function testEmptyDownloadDoesNotCreateAnArchive(): void
+    {
+        $this->expectException(AutoupdateFilesystemException::class);
+        autoupdateSaveArchive('', $this->directory);
+    }
+
+    public function testDownloadUsesUniqueNamesAndRejectsOversize(): void
+    {
+        $first = autoupdateSaveArchive('abc', $this->directory, 3);
+        $second = autoupdateSaveArchive('def', $this->directory, 3);
+        self::assertNotSame($first, $second);
+        self::assertSame('abc', file_get_contents($first));
+        try {
+            autoupdateSaveArchive('abcd', $this->directory, 3);
+            self::fail('Oversized download was accepted.');
+        } catch (AutoupdateFilesystemException) {
+            self::assertCount(2, glob($this->directory . '/download-*.zip'));
+        }
+    }
+
+    public function testOversizedZipEntryIsRejectedBeforeExtraction(): void
+    {
+        $path = $this->archive(['root/version.txt' => 'too large']);
+        $zip = new ZipArchive();
+        self::assertTrue($zip->open($path));
+        try {
+            autoupdateInspectArchive($zip, true, 3);
+            self::fail('Oversized ZIP was accepted.');
+        } catch (AutoupdateFilesystemException) {
+            self::assertDirectoryDoesNotExist($this->directory . '/stage');
+        } finally {
+            $zip->close();
+        }
     }
 }
