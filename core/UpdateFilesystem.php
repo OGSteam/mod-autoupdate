@@ -262,6 +262,9 @@ function autoupdateApplyOverlay(
     $files = autoupdateListUpdateFiles($source);
     autoupdateValidateOverlayTargets($files, $target);
     $backup = $backupRoot . '/ogspy-' . bin2hex(random_bytes(8));
+    if (is_link($backupRoot)) {
+        throw new AutoupdateFilesystemException('Update backup directory contains a link.');
+    }
     if (!is_dir($backupRoot) && !mkdir($backupRoot, 0700, true)) {
         throw new AutoupdateFilesystemException('Cannot create backup directory.');
     }
@@ -281,6 +284,7 @@ function autoupdateApplyOverlay(
         return $backup;
     } catch (Throwable $exception) {
         if (!$backupReady) {
+            autoupdateRemoveTree($backup);
             throw $exception;
         }
         try {
@@ -321,7 +325,7 @@ function autoupdatePrepareOverlayBackup(array $files, string $target, string $ba
             $created[] = $relative;
             continue;
         }
-        $backupFile = $backup . '/' . $relative;
+        $backupFile = $backup . '/files/' . $relative;
         $parent = dirname($backupFile);
         if (!is_dir($parent) && !mkdir($parent, 0700, true)) {
             throw new AutoupdateFilesystemException('Cannot prepare backup directory.');
@@ -351,7 +355,7 @@ function autoupdateReplaceOverlayFiles(array $files, string $source, string $tar
 function autoupdateRestoreOverlay(array $files, string $target, string $backup, callable $replaceFile): void
 {
     foreach ($files as $relative) {
-        $backupFile = $backup . '/' . $relative;
+        $backupFile = $backup . '/files/' . $relative;
         $destination = $target . '/' . $relative;
         if (is_file($backupFile)) {
             $replaceFile($backupFile, $destination);

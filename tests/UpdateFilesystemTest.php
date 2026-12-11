@@ -183,8 +183,25 @@ final class UpdateFilesystemTest extends TestCase
         );
         self::assertSame('new', file_get_contents($this->directory . '/target/index.php'));
         self::assertSame('new version', file_get_contents($this->directory . '/target/install/version.php'));
-        self::assertSame('old', file_get_contents($backup . '/index.php'));
+        self::assertSame('old', file_get_contents($backup . '/files/index.php'));
         self::assertSame(['install/version.php'], json_decode(file_get_contents($backup . '/new-files.json'), true));
+    }
+
+    public function testBackupManifestDoesNotReplaceSameNamedApplicationFile(): void
+    {
+        mkdir($this->directory . '/source');
+        mkdir($this->directory . '/target');
+        file_put_contents($this->directory . '/source/new-files.json', 'new');
+        file_put_contents($this->directory . '/target/new-files.json', 'old');
+
+        $backup = autoupdateApplyOverlay(
+            $this->directory . '/source',
+            $this->directory . '/target',
+            $this->directory . '/backups'
+        );
+
+        self::assertSame('old', file_get_contents($backup . '/files/new-files.json'));
+        self::assertSame([], json_decode(file_get_contents($backup . '/new-files.json'), true));
     }
 
     public function testOgspyPartialCopyAndMigrationFailuresRestoreFiles(): void
@@ -236,6 +253,7 @@ final class UpdateFilesystemTest extends TestCase
         } finally {
             self::assertSame('old', file_get_contents($this->directory . '/target/a.php'));
             self::assertDirectoryExists($this->directory . '/target/z.php');
+            self::assertSame([], glob($this->directory . '/backups/ogspy-*'));
         }
     }
 
