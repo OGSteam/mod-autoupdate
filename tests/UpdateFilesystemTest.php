@@ -221,6 +221,24 @@ final class UpdateFilesystemTest extends TestCase
         }
     }
 
+    public function testBackupPreparationFailureDoesNotDeleteExistingTarget(): void
+    {
+        mkdir($this->directory . '/source');
+        mkdir($this->directory . '/target');
+        file_put_contents($this->directory . '/source/a.php', 'new');
+        file_put_contents($this->directory . '/source/z.php', 'new');
+        file_put_contents($this->directory . '/target/a.php', 'old');
+        mkdir($this->directory . '/target/z.php');
+
+        $this->expectException(AutoupdateFilesystemException::class);
+        try {
+            autoupdateApplyOverlay($this->directory . '/source', $this->directory . '/target', $this->directory . '/backups');
+        } finally {
+            self::assertSame('old', file_get_contents($this->directory . '/target/a.php'));
+            self::assertDirectoryExists($this->directory . '/target/z.php');
+        }
+    }
+
     public function testEmptyDownloadDoesNotCreateAnArchive(): void
     {
         $this->expectException(AutoupdateFilesystemException::class);

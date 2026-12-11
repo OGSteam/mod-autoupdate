@@ -34,27 +34,11 @@ function autoupdateInspectArchive(ZipArchive $zip, bool $singleRoot, int $maxUnp
         if ($unpackedBytes > $maxUnpackedBytes) {
             throw new AutoupdateFilesystemException('Archive exceeds the extracted size limit.');
         }
-        $name = $stat['name'] ?? '';
+        $name = (string)($stat['name'] ?? '');
         if (!$singleRoot && ($name === '.' || $name === './')) {
             continue;
         }
-        if (!$singleRoot && str_starts_with($name, './')) {
-            $name = substr($name, 2);
-        }
-        $parts = explode('/', rtrim($name, '/'));
-        if ($name === '' || str_contains($name, '\\') || str_starts_with($name, '/')
-            || preg_match('/^[a-zA-Z]:/', $name) === 1
-            || in_array('..', $parts, true) || in_array('.', $parts, true)
-            || in_array('', $parts, true)) {
-            throw new AutoupdateFilesystemException('Unsafe archive entry.');
-        }
-        $attributes = 0;
-        $operatingSystem = 0;
-        $zip->getExternalAttributesIndex($index, $operatingSystem, $attributes);
-        $mode = ($attributes >> 16) & 0170000;
-        if ($mode !== 0 && $mode !== 0100000 && $mode !== 0040000) {
-            throw new AutoupdateFilesystemException('Archive contains a link or special file.');
-        }
+        $parts = autoupdateValidateArchiveEntry($zip, $index, $name, $singleRoot);
         if ($singleRoot) {
             $root ??= $parts[0];
             if ($root !== $parts[0]) {
@@ -67,6 +51,29 @@ function autoupdateInspectArchive(ZipArchive $zip, bool $singleRoot, int $maxUnp
         throw new AutoupdateFilesystemException('Archive is empty.');
     }
     return ['root' => $root ?? '', 'entries' => $validEntries];
+}
+
+/** @return array<int, string> */
+function autoupdateValidateArchiveEntry(ZipArchive $zip, int $index, string $name, bool $singleRoot): array
+{
+    if (!$singleRoot && str_starts_with($name, './')) {
+        $name = substr($name, 2);
+    }
+    $parts = explode('/', rtrim($name, '/'));
+    if ($name === '' || str_contains($name, '\\') || str_starts_with($name, '/')
+        || preg_match('/^[a-zA-Z]:/', $name) === 1
+        || in_array('..', $parts, true) || in_array('.', $parts, true)
+        || in_array('', $parts, true)) {
+        throw new AutoupdateFilesystemException('Unsafe archive entry.');
+    }
+    $attributes = 0;
+    $operatingSystem = 0;
+    $zip->getExternalAttributesIndex($index, $operatingSystem, $attributes);
+    $mode = ($attributes >> 16) & 0170000;
+    if ($mode !== 0 && $mode !== 0100000 && $mode !== 0040000) {
+        throw new AutoupdateFilesystemException('Archive contains a link or special file.');
+    }
+    return $parts;
 }
 
 function autoupdateExtractArchive(string $archiveFile, string $destination, bool $singleRoot): string
@@ -166,21 +173,26 @@ function autoupdateApplyDirectory(string $source, string $target, ?callable $cop
         $afterApply?->__invoke();
         return $hadTarget ? $backup : null;
     } catch (Throwable $exception) {
-        if (is_dir($backup)) {
-            if (is_dir($target)) {
-                autoupdateRemoveTree($target);
-            }
-            if (!rename($backup, $target)) {
-                throw new AutoupdateFilesystemException('Rollback failed; backup retained at ' . $backup, 0, $exception);
-            }
-        } elseif (!$hadTarget && is_dir($target)) {
-            autoupdateRemoveTree($target);
-        }
+        autoupdateRestoreDirectory($target, $backup, $hadTarget, $exception);
         throw $exception;
     } finally {
         if (file_exists($candidate)) {
             autoupdateRemoveTree($candidate);
         }
+    }
+}
+
+function autoupdateRestoreDirectory(string $target, string $backup, bool $hadTarget, Throwable $cause): void
+{
+    if (is_dir($backup)) {
+        if (is_dir($target)) {
+            autoupdateRemoveTree($target);
+        }
+        if (!rename($backup, $target)) {
+            throw new AutoupdateFilesystemException('Rollback failed; backup retained at ' . $backup, 0, $cause);
+        }
+    } elseif (!$hadTarget && is_dir($target)) {
+        autoupdateRemoveTree($target);
     }
 }
 
@@ -248,6 +260,41 @@ function autoupdateApplyOverlay(
 ): string {
     $replaceFile ??= autoupdateReplaceFile(...);
     $files = autoupdateListUpdateFiles($source);
+    autoupdateValidateOverlayTargets($files, $target);
+    $backup = $backupRoot . '/ogspy-' . bin2hex(random_bytes(8));
+    if (!is_dir($backupRoot) && !mkdir($backupRoot, 0700, true)) {
+        throw new AutoupdateFilesystemException('Cannot create backup directory.');
+    }
+    if (!mkdir($backup, 0700)) {
+        throw new AutoupdateFilesystemException('Cannot create update backup.');
+    }
+
+    $backupReady = false;
+    try {
+        [, $created] = autoupdatePrepareOverlayBackup($files, $target, $backup);
+        if (file_put_contents($backup . '/new-files.json', json_encode($created, JSON_THROW_ON_ERROR)) === false) {
+            throw new AutoupdateFilesystemException('Cannot write backup manifest.');
+        }
+        $backupReady = true;
+        autoupdateReplaceOverlayFiles($files, $source, $target, $replaceFile);
+        $afterApply?->__invoke();
+        return $backup;
+    } catch (Throwable $exception) {
+        if (!$backupReady) {
+            throw $exception;
+        }
+        try {
+            autoupdateRestoreOverlay($files, $target, $backup, $replaceFile);
+        } catch (Throwable $rollbackFailure) {
+            throw new AutoupdateFilesystemException('OGSpy rollback failed; backup retained at ' . $backup, 0, $rollbackFailure);
+        }
+        throw $exception;
+    }
+}
+
+/** @param array<int, string> $files */
+function autoupdateValidateOverlayTargets(array $files, string $target): void
+{
     if ($files === []) {
         throw new AutoupdateFilesystemException('Update contains no files.');
     }
@@ -258,65 +305,58 @@ function autoupdateApplyOverlay(
             throw new AutoupdateFilesystemException('Release cannot replace update backups.');
         }
     }
-    $backup = $backupRoot . '/ogspy-' . bin2hex(random_bytes(8));
-    if (!is_dir($backupRoot) && !mkdir($backupRoot, 0700, true)) {
-        throw new AutoupdateFilesystemException('Cannot create backup directory.');
-    }
-    if (!mkdir($backup, 0700)) {
-        throw new AutoupdateFilesystemException('Cannot create update backup.');
-    }
+}
 
+/** @param array<int, string> $files @return array{array<int, string>, array<int, string>} */
+function autoupdatePrepareOverlayBackup(array $files, string $target, string $backup): array
+{
     $existing = [];
     $created = [];
-    try {
-        foreach ($files as $relative) {
-            $destination = $target . '/' . $relative;
-            if (is_link($destination) || is_dir($destination)) {
-                throw new AutoupdateFilesystemException('Unsafe target file.');
-            }
-            if (is_file($destination)) {
-                $backupFile = $backup . '/' . $relative;
-                $parent = dirname($backupFile);
-                if (!is_dir($parent) && !mkdir($parent, 0700, true)) {
-                    throw new AutoupdateFilesystemException('Cannot prepare backup directory.');
-                }
-                if (!copy($destination, $backupFile)) {
-                    throw new AutoupdateFilesystemException('Cannot back up target file.');
-                }
-                $existing[] = $relative;
-            } else {
-                $created[] = $relative;
-            }
+    foreach ($files as $relative) {
+        $destination = $target . '/' . $relative;
+        if (is_dir($destination)) {
+            throw new AutoupdateFilesystemException('Unsafe target file.');
         }
+        if (!is_file($destination)) {
+            $created[] = $relative;
+            continue;
+        }
+        $backupFile = $backup . '/' . $relative;
+        $parent = dirname($backupFile);
+        if (!is_dir($parent) && !mkdir($parent, 0700, true)) {
+            throw new AutoupdateFilesystemException('Cannot prepare backup directory.');
+        }
+        if (!copy($destination, $backupFile)) {
+            throw new AutoupdateFilesystemException('Cannot back up target file.');
+        }
+        $existing[] = $relative;
+    }
+    return [$existing, $created];
+}
 
-        if (file_put_contents($backup . '/new-files.json', json_encode($created, JSON_THROW_ON_ERROR)) === false) {
-            throw new AutoupdateFilesystemException('Cannot write backup manifest.');
+/** @param array<int, string> $files */
+function autoupdateReplaceOverlayFiles(array $files, string $source, string $target, callable $replaceFile): void
+{
+    foreach ($files as $relative) {
+        $destination = $target . '/' . $relative;
+        $parent = dirname($destination);
+        if (!is_dir($parent) && !mkdir($parent, 0700, true)) {
+            throw new AutoupdateFilesystemException('Cannot prepare target directory.');
         }
+        $replaceFile($source . '/' . $relative, $destination);
+    }
+}
 
-        foreach ($files as $relative) {
-            $destination = $target . '/' . $relative;
-            $parent = dirname($destination);
-            if (!is_dir($parent) && !mkdir($parent, 0700, true)) {
-                throw new AutoupdateFilesystemException('Cannot prepare target directory.');
-            }
-            $replaceFile($source . '/' . $relative, $destination);
+/** @param array<int, string> $files */
+function autoupdateRestoreOverlay(array $files, string $target, string $backup, callable $replaceFile): void
+{
+    foreach ($files as $relative) {
+        $backupFile = $backup . '/' . $relative;
+        $destination = $target . '/' . $relative;
+        if (is_file($backupFile)) {
+            $replaceFile($backupFile, $destination);
+        } elseif (is_file($destination) && !unlink($destination)) {
+            throw new AutoupdateFilesystemException('Cannot remove newly installed file.');
         }
-        $afterApply?->__invoke();
-        return $backup;
-    } catch (Throwable $exception) {
-        try {
-            foreach ($existing as $relative) {
-                $replaceFile($backup . '/' . $relative, $target . '/' . $relative);
-            }
-            foreach ($created as $relative) {
-                $path = $target . '/' . $relative;
-                if (is_file($path) && !unlink($path)) {
-                    throw new AutoupdateFilesystemException('Cannot remove newly installed file.');
-                }
-            }
-        } catch (Throwable $rollbackFailure) {
-            throw new AutoupdateFilesystemException('OGSpy rollback failed; backup retained at ' . $backup, 0, $rollbackFailure);
-        }
-        throw $exception;
     }
 }
