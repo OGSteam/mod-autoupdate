@@ -57,7 +57,7 @@ function autoupdateValidateConfigInput(array $input): array
     $cycle = $input['cycle'] ?? null;
     $beta = $input['majbeta'] ?? null;
 
-    if (!is_string($cycle) || preg_match('/^[0-9]{1,3}$/D', $cycle) !== 1) {
+    if (!is_string($cycle) || preg_match('/^\d{1,3}$/D', $cycle) !== 1) {
         $errors[] = 'cycle_invalid';
     } else {
         $cycleHours = (int)$cycle;
