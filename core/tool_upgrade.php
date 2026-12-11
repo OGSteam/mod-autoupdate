@@ -77,19 +77,25 @@ if ($requestMethod === 'POST') {
         return;
     }
 
-    $zip = new ZipArchive();
-    if ($zip->open($archiveFile) !== true) {
+    $stagingDirectory = AUTOUPDATE_OGSPY_TEMP_DIRECTORY . '-' . bin2hex(random_bytes(8));
+    try {
+        $sourceDirectory = autoupdateExtractArchive($archiveFile, $stagingDirectory, false);
+        autoupdateCopyTree($sourceDirectory, '.');
+    } catch (Throwable $exception) {
+        $log->error('OGSpy archive preparation failed', ['exception' => $exception]);
         autoupdateDisplayUpgradeError($lang['autoupdate_MaJ_unzipnotok']);
         echo '</tbody></table>';
         return;
+    } finally {
+        if (is_dir($stagingDirectory)) {
+            autoupdateRemoveTree($stagingDirectory);
+        }
+        if (is_file($archiveFile)) {
+            unlink($archiveFile);
+        }
     }
 
     echo '<tr><td>' . $lang['autoupdate_MaJ_downok'] . "</td></tr>\n";
-    $zip->extractTo(AUTOUPDATE_OGSPY_TEMP_DIRECTORY . '/');
-    $zip->close();
-    unlink($archiveFile);
-    rcopy(AUTOUPDATE_OGSPY_TEMP_DIRECTORY, '.');
-    rrmdir(AUTOUPDATE_OGSPY_TEMP_DIRECTORY);
 
     $configModel = new Config_Model();
     $configModel->update_one(0, 'debug_log');
