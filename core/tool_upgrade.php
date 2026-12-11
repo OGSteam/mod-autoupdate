@@ -77,7 +77,7 @@ if ($requestMethod === 'POST') {
             $sourceDirectory,
             '.',
             './autoupdate-backups',
-            static function () use ($db, $log, $table_prefix, $lang): void {
+            static function () use ($db, $log, $table_prefix, $targetVersion): void {
                 $configModel = new Config_Model();
                 $configModel->update_one(0, 'debug_log');
                 $configModel->update_one(0, 'log_phperror');
@@ -85,12 +85,10 @@ if ($requestMethod === 'POST') {
 
                 require_once './install/MigrationManager.php';
                 require_once './install/AutoUpgradeManager.php';
-                require_once './install/version.php';
-                $upgradeManager = new AutoUpgradeManager($db, $log, $table_prefix);
-                $result = $upgradeManager->performUpgrade();
-                if (!$result['success']) {
-                    throw new AutoupdateFilesystemException('OGSpy migration failed: ' . ($result['error'] ?? 'unknown error'));
-                }
+                require_once './mod/autoupdate/core/OgspyUpgrade.php';
+                $migrationManager = new MigrationManager($db, $log, $table_prefix);
+                $upgradeManager = new AutoUpgradeManager($db, $log, $table_prefix, $targetVersion);
+                autoupdateRunOgspyUpgrade($db, $table_prefix, $migrationManager, $upgradeManager);
             }
         );
         echo '<tr><td>' . $lang['autoupdate_MaJ_uptodateok'] . '</td></tr>';
