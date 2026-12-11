@@ -77,7 +77,7 @@ function upgrade_ogspy_mod($mod)
                 'missing_file' => "mod/" . $mod . "/update.php",
                 'message' => "Update file update.php not found for module {$mod}"
             ]);
-            $maj = $lang['autoupdate_tableau_uptodateoff'] . "<br>\n<br>\n";
+            throw new AutoupdateFilesystemException('Module update.php is missing.');
         }
         return $maj;
     } else {
@@ -98,7 +98,7 @@ function upgrade_ogspy_mod($mod)
                 'missing_file' => "mod/" . $mod . "/install.php",
                 'message' => "Install file install.php not found for module {$mod}"
             ]);
-            $maj = $lang['autoupdate_tableau_installoff'] . "<br><br>";
+            throw new AutoupdateFilesystemException('Module install.php is missing.');
         }
         return $maj;
     }
