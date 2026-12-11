@@ -59,10 +59,10 @@ if ($user_data['admin'] == 1) {
         echo "\t\t" . '<td>' . $lang['autoupdate_MaJ_startdownload'] . '</td>' . "\n";
         echo "\t" . '</tr>' . "\n";
 
-        $tool_file = github_Request($toolzip);
-        file_put_contents('./mod/autoupdate/tmp/' . $toolroot . '.zip', $tool_file);
-
-        if (file_exists('./mod/autoupdate/tmp/' . $toolroot . '.zip')) {
+        $tool_file = githubRequest($toolzip);
+        if ($tool_file === false || file_put_contents('./mod/autoupdate/tmp/' . $toolroot . '.zip', $tool_file) === false) {
+            echo '<tr><td class="og-error">' . $lang['autoupdate_tableau_error1'] . htmlspecialchars($toolroot) . '</td></tr>';
+        } elseif (file_exists('./mod/autoupdate/tmp/' . $toolroot . '.zip')) {
 
             echo "\t" . '<tr>' . "\n";
             if ($zip->open('./mod/autoupdate/tmp/' . $toolroot . '.zip')) {

@@ -1,241 +1,185 @@
 <?php
 
 /**
- * Autoupdate Mod list
+ * Autoupdate repository discovery and GitHub access.
+ *
  * @package [Mod] Autoupdate
- * @subpackage main
- * @author DarkNoon <darknoon@darkcity.fr>
- * @copyright Copyright &copy; 2016, https://ogsteam.eu/
- * @license https://opensource.org/licenses/gpl-license.php GNU Public License
- * @version 2.1.9
  */
 
-function getRepositorylist()
+require_once __DIR__ . '/GitHubClient.php';
+
+/** @return array<int, array<string, string>>|false */
+function getRepositorylist(): array|false
 {
+    $cacheFile = './mod/autoupdate/tmp/repo_list.json';
+    $lastUpdate = (int)mod_get_option('LAST_REPO_LIST');
+    $refreshCycle = (int)mod_get_option('CYCLEMAJ');
+    $requestUrl = 'https://api.github.com/orgs/ogsteam/repos?type=all&per_page=100';
+    $refresh = time() > ($lastUpdate + $refreshCycle * 3600);
 
-    $mod_list = array();
-
-    if (!is_dir('./mod/autoupdate/tmp')) {
-        mkdir('./mod/autoupdate/tmp', 0750, true);
-    }
-
-    $repoListFilename = './mod/autoupdate/tmp/repo_list.json';
-
-    $lastRepoList = intval(mod_get_option('LAST_REPO_LIST'));
-    $cycleMaj = intval(mod_get_option('CYCLEMAJ'));
-
-    if (time() > ($lastRepoList + $cycleMaj * 3600)) {
-        $mod_data = github_Request("https://api.github.com/orgs/ogsteam/repos?per_page=100");
-        file_put_contents($repoListFilename, $mod_data);
-        mod_set_option('LAST_REPO_LIST', time());
-    }
-
-    if (is_readable($repoListFilename)) {
-        $mod_file = file_get_contents($repoListFilename);
-    }else {
+    try {
+        $result = autoupdateGithubCache()->fetchJson($requestUrl, $cacheFile, $refresh);
+    } catch (AutoupdateGitHubException $exception) {
+        autoupdateLogGithubFailure($exception, $requestUrl, false);
         mod_set_option('LAST_REPO_LIST', 0);
         return false;
     }
 
-    $data = json_decode($mod_file, true);
-    //print_r($data);
-    //On récupère ce que l'on a besoin dans la structure JSON
-    foreach ($data as $id) {
-        $mods_tmp[] = array(
-            'nom' => $id["name"],
-            'description' => $id["description"],
-            'resource_uri' => $id["url"],
-            'owner' => "OGSteam",
-            'is_fork' => $id["fork"]
-        );
-    }
-    //Mise en Forme pour le mod (Fait en 2 partie pour plus de lisibilité)
-    foreach ($mods_tmp as $mod) {
-        if (preg_match("/mod-/", $mod["nom"])) {
-            $mod_name = explode('-', $mod["nom"]);
-            $mod["nom"] = $mod_name[1];
-            $mod_list[] = array(
-                'nom' => $mod["nom"],
-                'description' => $mod["description"],
-                'resource_uri' => $mod["resource_uri"],
-                'owner' => $mod["owner"]
-            );
-        } elseif ($mod["nom"] == "ogspy") {
-            $mod_list[] = array(
-                'nom' => $mod["nom"],
-                'description' => $mod["description"],
-                'resource_uri' => $mod["resource_uri"],
-                'owner' => $mod["owner"]
-            );
-        }
+    if ($result['refreshed']) {
+        mod_set_option('LAST_REPO_LIST', time());
+    } elseif ($result['stale'] && $result['error'] instanceof AutoupdateGitHubException) {
+        autoupdateLogGithubFailure($result['error'], $requestUrl, true);
     }
 
-    return ($mod_list);
+    $repositories = [];
+    foreach ($result['data'] as $repository) {
+        if (!is_array($repository) || !isset($repository['name'], $repository['url'])) {
+            continue;
+        }
+
+        $repositoryName = (string)$repository['name'];
+        if (str_starts_with($repositoryName, 'mod-')) {
+            $repositoryName = substr($repositoryName, 4);
+        } elseif ($repositoryName !== 'ogspy') {
+            continue;
+        }
+
+        $repositories[] = [
+            'nom' => $repositoryName,
+            'description' => (string)($repository['description'] ?? ''),
+            'resource_uri' => (string)$repository['url'],
+            'owner' => 'OGSteam',
+        ];
+    }
+
+    return $repositories;
 }
 
 /**
- * @param $repoName
- * @return array|bool
+ * @return array<string, string>|false
  */
-function getRepositoryDetails($repoName)
+function getRepositoryDetails(string $repoName): array|false
 {
+    $repositories = getRepositorylist();
+    if (!is_array($repositories)) {
+        return false;
+    }
 
-    $liste_mods = getRepositorylist();
-    if (is_array($liste_mods)) {
-        foreach ($liste_mods as $mod) {
-
-            if ($mod['nom'] == $repoName) {
-
-                return array(
-                    'nom' => $mod["nom"],
-                    'description' => $mod["description"],
-                    'resource_uri' => $mod["resource_uri"],
-                    'owner' => $mod["owner"]
-                );
-            }
+    foreach ($repositories as $repository) {
+        if ($repository['nom'] === $repoName) {
+            return $repository;
         }
     }
+
     return false;
 }
 
 /**
- * @param      $Reponame
- * @return array|string
+ * @return array{release: string, beta: string|null}|string
  */
-function getRepositoryVersion($Reponame)
+function getRepositoryVersion(string $repoName): array|string
 {
     global $lang, $log;
 
-    $version = array('release' => '' , 'beta' => '');
-
-    $repo_details = getRepositoryDetails($Reponame);
-    if (!$repo_details) {
-        return "-1";
+    $repository = getRepositoryDetails($repoName);
+    if ($repository === false) {
+        return '-1';
     }
 
-    $repo_link = $repo_details['resource_uri'] . '/releases'; // Get Tags or Release
+    $requestUrl = $repository['resource_uri'] . '/releases';
+    $cacheFile = './mod/autoupdate/tmp/' . $repoName . '.json';
+    $lastUpdate = (int)mod_get_option('LAST_MOD_UPDATE-' . $repoName);
+    $refreshCycle = (int)mod_get_option('CYCLEMAJ');
+    $refresh = time() > ($lastUpdate + $refreshCycle * 3600);
 
-    if (time() > (intval(mod_get_option('LAST_MOD_UPDATE-' . $Reponame)) + intval(mod_get_option('CYCLEMAJ')) * 3600)) {
-        $mod_data = github_Request($repo_link);
-        file_put_contents('./mod/autoupdate/tmp/' . $Reponame . '.json', $mod_data);
-        mod_set_option('LAST_MOD_UPDATE-' . $Reponame, time());
+    try {
+        $result = autoupdateGithubCache()->fetchJson($requestUrl, $cacheFile, $refresh);
+    } catch (AutoupdateGitHubException $exception) {
+        autoupdateLogGithubFailure($exception, $requestUrl, false);
+        $log->error($lang['autoupdate_tableau_error1'] . $repoName);
+        mod_del_option('LAST_MOD_UPDATE-' . $repoName);
+        return '-1';
     }
-    if (file_exists('./mod/autoupdate/tmp/' . $Reponame . '.json')) {
-        $api_list = file_get_contents('./mod/autoupdate/tmp/' . $Reponame . '.json');
 
-        $data = json_decode($api_list, true);
-        arsort($data);
-
-        if (count($data) > 0) {
-            foreach ($data as $tagged_release) {
-
-                if ($tagged_release['prerelease']) {
-                    if (version_compare($tagged_release['tag_name'], $version['beta'], ">")) {
-                        $version['beta'] = $tagged_release['tag_name'];
-                    }
-                } else {
-                    if (version_compare($tagged_release['tag_name'], $version['release'], ">")) {
-                        $version['release'] = $tagged_release['tag_name'];
-                    }
-                }
-            }
-
-            if (!empty($version['beta'])) {
-                if (version_compare($version['release'], $version['beta'], ">")) {
-                    $version['beta'] = null;
-                }
-            }
-            return $version; // Récupération du Tag de version
-        } else {
-            $log->error($lang['autoupdate_tableau_error4'] . ' ' . $Reponame);
-            return "-1";
-        }
-    } else {
-        $log->error($lang['autoupdate_tableau_error1'] . $Reponame);
-        mod_del_option('LAST_MOD_UPDATE-' . $Reponame);
-        return "-1";
+    if ($result['refreshed']) {
+        mod_set_option('LAST_MOD_UPDATE-' . $repoName, time());
+    } elseif ($result['stale'] && $result['error'] instanceof AutoupdateGitHubException) {
+        autoupdateLogGithubFailure($result['error'], $requestUrl, true);
     }
+
+    $versions = autoupdateSelectRepositoryVersions($result['data']);
+
+    if ($versions['release'] === '' && $versions['beta'] === '') {
+        $log->error($lang['autoupdate_tableau_error4'] . ' ' . $repoName);
+        $versions = '-1';
+    }
+
+    return $versions;
 }
-
 
 /**
- * @param string $request
- * @return string
+ * @param array<mixed> $releases
+ * @return array{release: string, beta: string|null}
  */
-function github_Request($request)
+function autoupdateSelectRepositoryVersions(array $releases): array
 {
+    $versions = ['release' => '', 'beta' => ''];
 
-    global $lang, $log;
-    $userdefinedtoken = '';
-    $tokensource = '';
+    foreach ($releases as $release) {
+        if (!is_array($release) || !isset($release['tag_name'], $release['prerelease'])) {
+            continue;
+        }
 
-    $userdefinedtoken = mod_get_option('GITHUBTOKEN');
-    $tokensource = 'mod_get_option';
-    if (is_array($userdefinedtoken)) {
-        if (count($userdefinedtoken) == 0) $userdefinedtoken = '';
-    }
-    if (substr($userdefinedtoken, 0, 4) != 'ghp_') $userdefinedtoken = ''; // Nouveau format de Token avec prefixe requis
-
-    if (strlen($userdefinedtoken) !== 40) {
-        $userdefinedtoken = github_RequestToken();
-        $tokensource = 'external';
+        $tagName = (string)$release['tag_name'];
+        $channel = $release['prerelease'] ? 'beta' : 'release';
+        if ($tagName !== '' && version_compare($tagName, $versions[$channel], '>')) {
+            $versions[$channel] = $tagName;
+        }
     }
 
-    if (strlen($userdefinedtoken) !== 40) {
-        $log->error($lang['autoupdate_tableau_errortoken'] . ' ' . $request);
-        $userdefinedtoken = '';
-        $tokensource = 'none';
+    if ($versions['beta'] !== '' && version_compare($versions['release'], $versions['beta'], '>')) {
+        $versions['beta'] = null;
     }
 
-    //$log->debug("Autoupdate Token source $tokensource");
-
-    $opts = [
-        'http' => [
-            'method' => 'GET',
-            'header' => [
-                'User-Agent: OGSpy',
-                'Authorization: token '
-            ]
-        ]
-    ];
-
-    if ($userdefinedtoken ===  '') {
-        // On Efface le header d'Authorization
-        unset($opts['http']['header'][1]);
-    } else {
-        $opts['http']['header'][1] .= $userdefinedtoken;
-    }
-
-    $context = stream_context_create($opts);
-
-    $data = @file_get_contents($request, false, $context);
-
-    if ($data === false) {
-        $log->error("[ERROR_github_Request] Unable to get: " . $request);
-        mod_set_option('GITHUBTOKEN', 'UnauthorizedToken', 'autoupdate');
-        echo ('Error Data, Please Retry with a new Token (See Settings)');
-        exit();
-    }
-
-    mod_set_option('GITHUBTOKEN', $userdefinedtoken);
-
-    return $data;
+    return $versions;
 }
 
-function github_RequestToken()
+/**
+ * Compatibility wrapper used by update downloads.
+ *
+ * @return string|false
+ */
+function githubRequest(string $request): string|false
 {
+    try {
+        return autoupdateGithubClient()->request($request);
+    } catch (AutoupdateGitHubException $exception) {
+        autoupdateLogGithubFailure($exception, $request, false);
+        return false;
+    }
+}
 
-    $opts = [
-        'http' => [
-            'method' => 'GET',
-            'header' => [
-                'User-Agent: OGSpy'
-            ]
-        ]
-    ];
+function autoupdateGithubClient(): AutoupdateGitHubClient
+{
+    return new AutoupdateGitHubClient();
+}
 
-    $context = stream_context_create($opts);
+function autoupdateGithubCache(): AutoupdateGitHubCache
+{
+    return new AutoupdateGitHubCache(autoupdateGithubClient());
+}
 
-    return @file_get_contents('https://darkcity.fr/gh/577ec00a-a9ce-4c8d-b0aa-bfefc6c8ef9d.autoupdate', false, $context);
+function autoupdateLogGithubFailure(
+    AutoupdateGitHubException $exception,
+    string $requestUrl,
+    bool $usingCachedResponse
+): void {
+    global $log;
 
+    $log->warning('Autoupdate GitHub request failed', [
+        'reason' => $exception->getReason(),
+        'status_code' => $exception->getStatusCode(),
+        'request_url' => $requestUrl,
+        'using_cached_response' => $usingCachedResponse,
+    ]);
 }

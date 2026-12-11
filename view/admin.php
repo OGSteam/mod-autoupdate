@@ -1,5 +1,5 @@
 <?php
-global $lang, $pub_cycle, $pub_majbeta, $pub_githubtoken;
+global $lang, $pub_cycle, $pub_majbeta, $pub_valid;
 /**
  * Autoupdate Admin view File
  * @package [Mod] Autoupdate
@@ -14,7 +14,6 @@ if (!defined('IN_SPYOGAME')) {
     die("Hacking attempt");
 }
 
-$error = "";
 if (isset($pub_valid)) {
 
     if (empty($pub_cycle)) {
@@ -22,7 +21,6 @@ if (isset($pub_valid)) {
     }
     mod_set_option("CYCLEMAJ", $pub_cycle);
     mod_set_option("MAJ_BETA", $pub_majbeta);
-    mod_set_option("GITHUBTOKEN", $pub_githubtoken);
 }
 
 ?>
@@ -56,14 +54,6 @@ if (isset($pub_valid)) {
             <td>
                 <label>
                     <input name="cycle" type="text" size="3" maxlength="2" value="<?php echo mod_get_option("CYCLEMAJ"); ?>">
-                </label>
-            </td>
-        </tr>
-        <tr>
-            <td><?php echo $lang['autoupdate_admin_githubtoken']; ?></td>
-            <td>
-                <label>
-                    <input name="githubtoken" type="text" size="40" maxlength="40" value="<?php echo mod_get_option("GITHUBTOKEN"); ?>">
                 </label>
             </td>
         </tr>
