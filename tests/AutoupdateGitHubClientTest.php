@@ -60,6 +60,24 @@ final class AutoupdateGitHubClientTest extends TestCase
         }
     }
 
+    public function testRateLimitedResponseIsRejectedWithoutNetworkRetry(): void
+    {
+        $requests = 0;
+        $client = new AutoupdateGitHubClient(10, static function () use (&$requests): array {
+            $requests++;
+            return ['status' => 429, 'body' => '{"message":"rate limited"}'];
+        });
+
+        try {
+            $client->requestJson('https://api.github.com/repos/OGSteam/ogspy/releases');
+            self::fail('A rate limit error was expected.');
+        } catch (AutoupdateGitHubException $exception) {
+            self::assertSame('http', $exception->getReason());
+            self::assertSame(429, $exception->getStatusCode());
+            self::assertSame(1, $requests);
+        }
+    }
+
     public function testNetworkFailureProducesStructuredException(): void
     {
         $client = new AutoupdateGitHubClient(10, static fn(): array => [
