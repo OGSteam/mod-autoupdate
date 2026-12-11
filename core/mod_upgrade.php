@@ -2,6 +2,9 @@
 
 global $lang, $user_data, $log;
 
+const AUTOUPDATE_MODULE_TEMP_ROOT = './mod/autoupdate/tmp';
+const AUTOUPDATE_MODULE_ARCHIVE = AUTOUPDATE_MODULE_TEMP_ROOT . '/tarball.zip';
+
 if (!defined('IN_SPYOGAME')) {
     die('Hacking attempt');
 }
@@ -66,7 +69,7 @@ if ($requestMethod === 'POST') {
         return;
     }
 
-    if (!is_writable('./mod/autoupdate/tmp/')) {
+    if (!is_writable(AUTOUPDATE_MODULE_TEMP_ROOT)) {
         $log->error('Autoupdate temporary directory is not writable', ['module' => $modRoot]);
         autoupdateDisplayUpgradeError('The Autoupdate temporary directory is not writable.');
         return;
@@ -77,25 +80,26 @@ if ($requestMethod === 'POST') {
         . $targetVersion;
 
     $archive = githubRequest($downloadUrl);
-    if ($archive === false || file_put_contents('./mod/autoupdate/tmp/tarball.zip', $archive) === false) {
+    if ($archive === false || file_put_contents(AUTOUPDATE_MODULE_ARCHIVE, $archive) === false) {
         autoupdateDisplayUpgradeError($lang['autoupdate_tableau_error1'] . $modRoot);
         return;
     }
 
     $zip = new ZipArchive();
     echo "<table class='og-table og-full-table'>\n<thead>\n";
-    if ($zip->open('./mod/autoupdate/tmp/tarball.zip') !== true) {
+    if ($zip->open(AUTOUPDATE_MODULE_ARCHIVE) !== true) {
         autoupdateDisplayUpgradeError($lang['autoupdate_MaJ_unzipnotok']);
         echo "</thead></table>\n";
         return;
     }
 
     echo '<tr><th>' . $lang['autoupdate_MaJ_downok'] . "</th></tr>\n</thead>\n";
-    $zip->extractTo('./mod/autoupdate/tmp/' . $modRoot . '/');
+    $moduleTempDirectory = AUTOUPDATE_MODULE_TEMP_ROOT . '/' . $modRoot;
+    $zip->extractTo($moduleTempDirectory . '/');
     $zip->close();
-    unlink('./mod/autoupdate/tmp/tarball.zip');
+    unlink(AUTOUPDATE_MODULE_ARCHIVE);
 
-    $directories = glob('./mod/autoupdate/tmp/' . $modRoot . '/*-' . $modRoot . '*', GLOB_ONLYDIR);
+    $directories = glob($moduleTempDirectory . '/*-' . $modRoot . '*', GLOB_ONLYDIR);
     $sourceDirectory = $directories[0] ?? null;
     if (!is_string($sourceDirectory) || !check_ogspy_version_bcopy($modRoot . '/' . basename($sourceDirectory))) {
         autoupdateDisplayUpgradeError($lang['autoupdate_MaJ_errorversionogspy']);
@@ -104,7 +108,7 @@ if ($requestMethod === 'POST') {
     }
 
     rcopy($sourceDirectory, './mod/' . $modRoot);
-    rrmdir('./mod/autoupdate/tmp/' . $modRoot);
+    rrmdir($moduleTempDirectory);
     echo "<tbody>\n<tr><td>" . $lang['autoupdate_MaJ_unzipok'] . "</td></tr>\n";
     echo '<tr><td>' . upgrade_ogspy_mod($modRoot) . "</td></tr>\n</tbody>\n</table>\n";
 } else {

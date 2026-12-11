@@ -29,10 +29,10 @@ if (!ini_get('allow_url_fopen')) {
     die("Autoupdate cannot work without external connections (fopen), Please check your server configuration");
 }
 
-require_once("mod/autoupdate/core/functions.php");
-require_once("mod/autoupdate/lang/" . $ui_lang . "/lang_autoupdate.php");
-require_once("mod/autoupdate/core/mod_list.php");
-require_once("mod/autoupdate/core/UpgradeRequest.php");
+require_once "mod/autoupdate/core/functions.php";
+require_once "mod/autoupdate/lang/" . $ui_lang . "/lang_autoupdate.php";
+require_once "mod/autoupdate/core/mod_list.php";
+require_once "mod/autoupdate/core/UpgradeRequest.php";
 
 /**
  * Défini où se trouve le fichier qui contient les dernières versions des mods.

@@ -74,26 +74,23 @@ function autoupdateMapRepositories(array $data): array
 /** @return array<int, string> */
 function autoupdateCachedRepositoryNames(string $cacheFile = './mod/autoupdate/tmp/repo_list.json'): array
 {
-    if (!is_readable($cacheFile)) {
-        return [];
+    $repositoryNames = [];
+    if (is_readable($cacheFile)) {
+        $contents = file_get_contents($cacheFile);
+        if ($contents !== false) {
+            try {
+                $data = json_decode($contents, true, 512, JSON_THROW_ON_ERROR);
+            } catch (JsonException) {
+                $data = null;
+            }
+
+            if (is_array($data) && array_is_list($data)) {
+                $repositoryNames = array_column(autoupdateMapRepositories($data), 'nom');
+            }
+        }
     }
 
-    $contents = file_get_contents($cacheFile);
-    if ($contents === false) {
-        return [];
-    }
-
-    try {
-        $data = json_decode($contents, true, 512, JSON_THROW_ON_ERROR);
-    } catch (JsonException) {
-        return [];
-    }
-
-    if (!is_array($data) || !array_is_list($data)) {
-        return [];
-    }
-
-    return array_column(autoupdateMapRepositories($data), 'nom');
+    return $repositoryNames;
 }
 
 /**

@@ -57,27 +57,22 @@ function autoupdateValidateUpgradeShape(array $userData, array $input, string $k
 {
     $isAdmin = ($userData['admin'] ?? 0) == 1;
     $isCoadmin = ($userData['coadmin'] ?? 0) == 1;
+    $identifier = $input[$kind] ?? null;
+    $denial = null;
 
     if (!$isAdmin && !($kind === 'mod' && $isCoadmin)) {
-        return 'access_denied';
-    }
-
-    if (!in_array($kind, ['mod', 'tool'], true)) {
-        return 'invalid_kind';
-    }
-
-    $identifier = $input[$kind] ?? null;
-    if (!is_string($identifier)
+        $denial = 'access_denied';
+    } elseif (!in_array($kind, ['mod', 'tool'], true)) {
+        $denial = 'invalid_kind';
+    } elseif (!is_string($identifier)
         || preg_match('/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/', $identifier) !== 1
     ) {
-        return 'invalid_identifier';
+        $denial = 'invalid_identifier';
+    } elseif (!is_string($input['tag'] ?? null) || !in_array($input['tag'], AUTOUPDATE_UPGRADE_TAGS, true)) {
+        $denial = 'invalid_tag';
     }
 
-    if (!is_string($input['tag'] ?? null) || !in_array($input['tag'], AUTOUPDATE_UPGRADE_TAGS, true)) {
-        return 'invalid_tag';
-    }
-
-    return null;
+    return $denial;
 }
 
 /**
@@ -97,24 +92,18 @@ function autoupdateValidateUpgradeExecution(
     callable $tokenValidator
 ): ?string {
     $denial = autoupdateValidateUpgradeSelection($userData, $input, $kind, $allowedIdentifiers);
-    if ($denial !== null) {
-        return $denial;
+    if ($denial === null && $method !== 'POST') {
+        $denial = 'not_post';
+    } elseif ($denial === null && ($input['confirmed'] ?? '') !== 'yes') {
+        $denial = 'invalid_confirm';
+    } elseif ($denial === null) {
+        $submittedToken = $input['token'] ?? null;
+        if (!is_string($submittedToken) || !$tokenValidator($submittedToken)) {
+            $denial = 'invalid_token';
+        }
     }
 
-    if ($method !== 'POST') {
-        return 'not_post';
-    }
-
-    if (($input['confirmed'] ?? '') !== 'yes') {
-        return 'invalid_confirm';
-    }
-
-    $submittedToken = $input['token'] ?? null;
-    if (!is_string($submittedToken) || !$tokenValidator($submittedToken)) {
-        return 'invalid_token';
-    }
-
-    return null;
+    return $denial;
 }
 
 function autoupdateUpgradeDenialMessage(string $denial): string
