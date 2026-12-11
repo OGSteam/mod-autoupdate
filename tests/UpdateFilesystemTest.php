@@ -187,6 +187,104 @@ final class UpdateFilesystemTest extends TestCase
         self::assertSame(['install/version.php'], json_decode(file_get_contents($backup . '/new-files.json'), true));
     }
 
+    public function testModuleObsoleteListRemovesOnlyNamedFilesAndKeepsOriginalBackup(): void
+    {
+        mkdir($this->directory . '/source');
+        mkdir($this->directory . '/target');
+        file_put_contents($this->directory . '/source/version.txt', 'new');
+        file_put_contents($this->directory . '/source/obsolete.list', "old.php\n");
+        file_put_contents($this->directory . '/target/version.txt', 'old');
+        file_put_contents($this->directory . '/target/old.php', 'obsolete');
+        file_put_contents($this->directory . '/target/local.txt', 'keep');
+
+        $backup = autoupdateApplyDirectory($this->directory . '/source', $this->directory . '/target');
+
+        self::assertFileDoesNotExist($this->directory . '/target/old.php');
+        self::assertSame('keep', file_get_contents($this->directory . '/target/local.txt'));
+        self::assertSame('obsolete', file_get_contents($backup . '/old.php'));
+    }
+
+    public function testModuleObsoleteFileReturnsAfterUpdateScriptFailure(): void
+    {
+        mkdir($this->directory . '/source');
+        mkdir($this->directory . '/target');
+        file_put_contents($this->directory . '/source/obsolete.list', "old.php\n");
+        file_put_contents($this->directory . '/target/old.php', 'old');
+
+        try {
+            autoupdateApplyDirectory(
+                $this->directory . '/source',
+                $this->directory . '/target',
+                null,
+                static function (): never {
+                    throw new AutoupdateFilesystemException('Update script failed.');
+                }
+            );
+            self::fail('Update script failure was expected.');
+        } catch (AutoupdateFilesystemException $exception) {
+            self::assertSame('Update script failed.', $exception->getMessage());
+        }
+        self::assertSame('old', file_get_contents($this->directory . '/target/old.php'));
+    }
+
+    public function testOgspyObsoleteListRestoresDeletedFileAfterMigrationFailure(): void
+    {
+        mkdir($this->directory . '/source/install', 0700, true);
+        mkdir($this->directory . '/target');
+        file_put_contents($this->directory . '/source/index.php', 'new');
+        file_put_contents($this->directory . '/source/install/obsolete.list', "old.php\n");
+        file_put_contents($this->directory . '/target/index.php', 'old');
+        file_put_contents($this->directory . '/target/old.php', 'obsolete');
+
+        try {
+            autoupdateApplyOverlay(
+                $this->directory . '/source',
+                $this->directory . '/target',
+                $this->directory . '/backups',
+                static function (): never {
+                    throw new AutoupdateFilesystemException('Migration failed.');
+                }
+            );
+            self::fail('Migration failure was expected.');
+        } catch (AutoupdateFilesystemException $exception) {
+            self::assertSame('Migration failed.', $exception->getMessage());
+        }
+        self::assertSame('old', file_get_contents($this->directory . '/target/index.php'));
+        self::assertSame('obsolete', file_get_contents($this->directory . '/target/old.php'));
+    }
+
+    public function testOgspyObsoleteListDeletesNamedFileOnSuccess(): void
+    {
+        mkdir($this->directory . '/source/install', 0700, true);
+        mkdir($this->directory . '/target');
+        file_put_contents($this->directory . '/source/index.php', 'new');
+        file_put_contents($this->directory . '/source/install/obsolete.list', "old.php\n");
+        file_put_contents($this->directory . '/target/old.php', 'obsolete');
+        file_put_contents($this->directory . '/target/local.txt', 'keep');
+
+        $backup = autoupdateApplyOverlay($this->directory . '/source', $this->directory . '/target', $this->directory . '/backups');
+
+        self::assertFileDoesNotExist($this->directory . '/target/old.php');
+        self::assertSame('keep', file_get_contents($this->directory . '/target/local.txt'));
+        self::assertSame('obsolete', file_get_contents($backup . '/files/old.php'));
+        self::assertSame(['index.php', 'install/obsolete.list'], json_decode(file_get_contents($backup . '/new-files.json'), true));
+    }
+
+    public function testObsoleteListRejectsTraversalBeforeChangingInstallation(): void
+    {
+        mkdir($this->directory . '/source');
+        mkdir($this->directory . '/target');
+        file_put_contents($this->directory . '/source/obsolete.list', "../outside.php\n");
+        file_put_contents($this->directory . '/target/version.txt', 'old');
+
+        $this->expectException(AutoupdateFilesystemException::class);
+        try {
+            autoupdateApplyDirectory($this->directory . '/source', $this->directory . '/target');
+        } finally {
+            self::assertSame('old', file_get_contents($this->directory . '/target/version.txt'));
+        }
+    }
+
     public function testBackupManifestDoesNotReplaceSameNamedApplicationFile(): void
     {
         mkdir($this->directory . '/source');

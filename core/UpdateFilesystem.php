@@ -148,6 +148,36 @@ function autoupdateRemoveTree(string $path): void
     }
 }
 
+/** @return array<int, string> */
+function autoupdateReadObsoleteFiles(string $source, string $manifest): array
+{
+    $path = $source . '/' . $manifest;
+    if (!is_file($path)) {
+        return [];
+    }
+    $contents = file_get_contents($path);
+    if ($contents === false) {
+        throw new AutoupdateFilesystemException('Cannot read obsolete file list.');
+    }
+    $obsolete = [];
+    foreach (preg_split('/\R/', $contents) as $line) {
+        $relative = trim($line);
+        if ($relative === '' || str_starts_with($relative, '#')) {
+            continue;
+        }
+        $parts = explode('/', $relative);
+        if (str_starts_with($relative, '/') || preg_match('/[\\\\\x00-\x1f<>:"|?*]/', $relative) === 1
+            || array_intersect($parts, ['', '.', '..']) !== []) {
+            throw new AutoupdateFilesystemException('Unsafe obsolete file path.');
+        }
+        if (file_exists($source . '/' . $relative)) {
+            throw new AutoupdateFilesystemException('Obsolete file is present in the new release.');
+        }
+        $obsolete[] = $relative;
+    }
+    return array_values(array_unique($obsolete));
+}
+
 /**
  * Prepare a complete candidate before touching the installed directory.
  * The optional copier permits deterministic failure tests.
@@ -159,11 +189,15 @@ function autoupdateApplyDirectory(string $source, string $target, ?callable $cop
     $candidate = $target . '.candidate-' . $suffix;
     $backup = $target . '.backup-' . $suffix;
     $hadTarget = is_dir($target);
+    $obsolete = autoupdateReadObsoleteFiles($source, 'obsolete.list');
     try {
         if ($hadTarget) {
             $copier($target, $candidate);
         }
         $copier($source, $candidate);
+        foreach ($obsolete as $relative) {
+            autoupdateRemoveTree($candidate . '/' . $relative);
+        }
         if ($hadTarget && !rename($target, $backup)) {
             throw new AutoupdateFilesystemException('Cannot back up installed directory.');
         }
@@ -260,7 +294,9 @@ function autoupdateApplyOverlay(
 ): string {
     $replaceFile ??= autoupdateReplaceFile(...);
     $files = autoupdateListUpdateFiles($source);
-    autoupdateValidateOverlayTargets($files, $target);
+    $obsolete = autoupdateReadObsoleteFiles($source, 'install/obsolete.list');
+    $affected = array_merge($files, $obsolete);
+    autoupdateValidateOverlayTargets($affected, $target);
     $backup = $backupRoot . '/ogspy-' . bin2hex(random_bytes(8));
     if (is_link($backupRoot)) {
         throw new AutoupdateFilesystemException('Update backup directory contains a link.');
@@ -274,12 +310,14 @@ function autoupdateApplyOverlay(
 
     $backupReady = false;
     try {
-        [, $created] = autoupdatePrepareOverlayBackup($files, $target, $backup);
+        [, $created] = autoupdatePrepareOverlayBackup($affected, $target, $backup);
+        $created = array_values(array_intersect($created, $files));
         if (file_put_contents($backup . '/new-files.json', json_encode($created, JSON_THROW_ON_ERROR)) === false) {
             throw new AutoupdateFilesystemException('Cannot write backup manifest.');
         }
         $backupReady = true;
         autoupdateReplaceOverlayFiles($files, $source, $target, $replaceFile);
+        autoupdateRemoveObsoleteOverlayFiles($obsolete, $target);
         $afterApply?->__invoke();
         return $backup;
     } catch (Throwable $exception) {
@@ -288,7 +326,7 @@ function autoupdateApplyOverlay(
             throw $exception;
         }
         try {
-            autoupdateRestoreOverlay($files, $target, $backup, $replaceFile);
+            autoupdateRestoreOverlay($affected, $target, $backup, $replaceFile);
         } catch (Throwable $rollbackFailure) {
             throw new AutoupdateFilesystemException('OGSpy rollback failed; backup retained at ' . $backup, 0, $rollbackFailure);
         }
@@ -348,6 +386,20 @@ function autoupdateReplaceOverlayFiles(array $files, string $source, string $tar
             throw new AutoupdateFilesystemException('Cannot prepare target directory.');
         }
         $replaceFile($source . '/' . $relative, $destination);
+    }
+}
+
+/** @param array<int, string> $files */
+function autoupdateRemoveObsoleteOverlayFiles(array $files, string $target): void
+{
+    foreach ($files as $relative) {
+        $path = $target . '/' . $relative;
+        if (is_dir($path)) {
+            throw new AutoupdateFilesystemException('Obsolete OGSpy path is a directory.');
+        }
+        if (is_file($path) && !unlink($path)) {
+            throw new AutoupdateFilesystemException('Cannot remove obsolete OGSpy file.');
+        }
     }
 }
 
