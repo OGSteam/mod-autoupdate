@@ -5,7 +5,6 @@ use Ogsteam\Ogspy\Model\Config_Model;
 global $lang, $user_data, $log, $db, $table_prefix;
 
 const AUTOUPDATE_OGSPY_TARGET = 'ogspy';
-const AUTOUPDATE_OGSPY_ARCHIVE = './mod/autoupdate/tmp/ogspy.zip';
 const AUTOUPDATE_OGSPY_TEMP_DIRECTORY = './mod/autoupdate/tmp/ogspy';
 
 if (!defined('IN_SPYOGAME')) {
@@ -33,6 +32,10 @@ $denial = $requestMethod === 'POST'
 if ($denial !== null) {
     autoupdateLogUpgradeDenial($denial, 'tool', $identifier);
     autoupdateDisplayUpgradeError(autoupdateUpgradeDenialMessage($denial));
+    return;
+}
+if (autoupdateBlockedBySelfUpdate($requiredVersion = autoupdateRequiredSelfUpdate(), AUTOUPDATE_OGSPY_TARGET)) {
+    autoupdateDisplaySelfUpdateRequired($requiredVersion, $lang);
     return;
 }
 
@@ -69,68 +72,50 @@ if ($requestMethod === 'POST') {
     echo '<tr><th>' . $lang['autoupdate_MaJ_rightscheck'] . "</th></tr>\n</thead>\n<tbody>\n";
     echo '<tr><td>' . $lang['autoupdate_MaJ_startdownload'] . "</td></tr>\n";
 
-    $archive = githubRequest($downloadUrl);
-    $archiveFile = AUTOUPDATE_OGSPY_ARCHIVE;
-    if ($archive === false || file_put_contents($archiveFile, $archive) === false) {
-        autoupdateDisplayUpgradeError($lang['autoupdate_tableau_error1'] . $toolRoot);
-        echo '</tbody></table>';
-        return;
-    }
-
+    $archiveFile = null;
     $stagingDirectory = AUTOUPDATE_OGSPY_TEMP_DIRECTORY . '-' . bin2hex(random_bytes(8));
     try {
+        $archiveFile = autoupdateSaveArchive(githubRequest($downloadUrl), './mod/autoupdate/tmp');
         $sourceDirectory = autoupdateExtractOgspyArchive($archiveFile, $stagingDirectory);
-        autoupdateCopyTree($sourceDirectory, '.');
+        $backup = autoupdateApplyOverlay(
+            $sourceDirectory,
+            '.',
+            './autoupdate-backups',
+            static function () use ($db, $log, $table_prefix, $targetVersion): void {
+                $configModel = new Config_Model();
+                $configModel->update_one(0, 'debug_log');
+                $configModel->update_one(0, 'log_phperror');
+                generate_config_cache();
+
+                require_once './install/MigrationManager.php';
+                require_once './install/AutoUpgradeManager.php';
+                require_once './mod/autoupdate/core/OgspyUpgrade.php';
+                $migrationManager = new MigrationManager($db, $log, $table_prefix);
+                $upgradeManager = new AutoUpgradeManager($db, $log, $table_prefix, $targetVersion);
+                autoupdateRunOgspyUpgrade($db, $table_prefix, $migrationManager, $upgradeManager);
+            }
+        );
+        echo '<tr><td>' . $lang['autoupdate_MaJ_uptodateok'] . '</td></tr>';
+        echo '<tr><td>Backup: ' . htmlspecialchars($backup, ENT_QUOTES, 'UTF-8') . '</td></tr>';
     } catch (Throwable $exception) {
-        $log->error('OGSpy archive preparation failed', ['exception' => $exception]);
-        autoupdateDisplayUpgradeError($lang['autoupdate_MaJ_unzipnotok']);
+        $log->error('OGSpy update or rollback failed', ['exception' => $exception]);
+        autoupdateDisplayUpgradeError($exception->getMessage());
         echo '</tbody></table>';
         return;
     } finally {
         if (is_dir($stagingDirectory)) {
-            autoupdateRemoveTree($stagingDirectory);
-        }
-        if (is_file($archiveFile)) {
-            unlink($archiveFile);
-        }
-    }
-
-    echo '<tr><td>' . $lang['autoupdate_MaJ_downok'] . "</td></tr>\n";
-
-    $configModel = new Config_Model();
-    $configModel->update_one(0, 'debug_log');
-    $configModel->update_one(0, 'log_phperror');
-    generate_config_cache();
-
-    echo '<tr><td>Démarrage de la mise à jour automatique...</td></tr>' . "\n";
-    try {
-        require_once './install/MigrationManager.php';
-        require_once './install/AutoUpgradeManager.php';
-        require_once './install/version.php';
-
-        $upgradeManager = new AutoUpgradeManager($db, $log, $table_prefix);
-        $result = $upgradeManager->performUpgrade();
-
-        if ($result['success']) {
-            echo '<tr><td style="color: green;">✓ ' . $lang['autoupdate_MaJ_uptodateok'] . '</td></tr>' . "\n";
-            if (!empty($result['migrations_applied'])) {
-                echo '<tr><td>Migrations appliquées: '
-                    . htmlspecialchars(implode(', ', $result['migrations_applied']), ENT_QUOTES, 'UTF-8')
-                    . '</td></tr>' . "\n";
+            try {
+                autoupdateRemoveTree($stagingDirectory);
+            } catch (Throwable $cleanupError) {
+                $log->error('OGSpy staging cleanup failed', ['exception' => $cleanupError]);
             }
-        } else {
-            echo '<tr><td class="og-error">Erreur: '
-                . htmlspecialchars($result['error'], ENT_QUOTES, 'UTF-8')
-                . '</td></tr>' . "\n";
         }
-    } catch (Throwable $exception) {
-        $log->error('Automatic OGSpy update failed', ['exception' => $exception]);
-        echo '<tr><td class="og-error">Erreur lors de la mise à jour: '
-            . htmlspecialchars($exception->getMessage(), ENT_QUOTES, 'UTF-8')
-            . '</td></tr>' . "\n";
+        if ($archiveFile !== null && is_file($archiveFile) && !unlink($archiveFile)) {
+            $log->error('OGSpy archive cleanup failed', ['archive' => $archiveFile]);
+        }
     }
 
-    echo '<tr><td>' . $lang['autoupdate_MaJ_unzipok'] . "</td></tr>\n</tbody>\n</table>\n";
+    echo '</tbody></table>';
     redirection('index.php');
 } else {
     $csrfToken = token::staticGetToken(600, 'autoupdate_tool_upgrade');

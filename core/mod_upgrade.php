@@ -3,7 +3,6 @@
 global $lang, $user_data, $log;
 
 const AUTOUPDATE_MODULE_TEMP_ROOT = './mod/autoupdate/tmp';
-const AUTOUPDATE_MODULE_ARCHIVE = AUTOUPDATE_MODULE_TEMP_ROOT . '/tarball.zip';
 
 if (!defined('IN_SPYOGAME')) {
     die('Hacking attempt');
@@ -19,10 +18,13 @@ $shapeDenial = autoupdateValidateUpgradeShape($user_data, $requestInput, 'mod');
 if ($shapeDenial !== null) {
     $denial = $shapeDenial;
 } else {
-    $trustedModules = array_values(array_filter(
-        autoupdateCachedRepositoryNames(),
-        static fn(string $name): bool => $name !== 'ogspy'
-    ));
+    $trustedModules = array_values(array_unique(array_merge(
+        ['autoupdate'],
+        array_filter(
+            autoupdateCachedRepositoryNames(),
+            static fn(string $name): bool => $name !== 'ogspy'
+        )
+    )));
 
     $denial = $requestMethod === 'POST'
         ? autoupdateValidateUpgradeExecution(
@@ -46,6 +48,10 @@ $modRoot = autoupdateResolveTrustedIdentifier($identifier, $trustedModules);
 if ($modRoot === null) {
     autoupdateLogUpgradeDenial('invalid_identifier', 'mod', $identifier);
     autoupdateDisplayUpgradeError(autoupdateUpgradeDenialMessage('invalid_identifier'));
+    return;
+}
+if (autoupdateBlockedBySelfUpdate($requiredVersion = autoupdateRequiredSelfUpdate(), $modRoot)) {
+    autoupdateDisplaySelfUpdateRequired($requiredVersion, $lang);
     return;
 }
 $modTag = (string)$requestInput['tag'];
@@ -79,30 +85,41 @@ if ($requestMethod === 'POST') {
         . '/zipball/'
         . $targetVersion;
 
-    $archive = githubRequest($downloadUrl);
-    if ($archive === false || file_put_contents(AUTOUPDATE_MODULE_ARCHIVE, $archive) === false) {
-        autoupdateDisplayUpgradeError($lang['autoupdate_tableau_error1'] . $modRoot);
-        return;
-    }
-
     $moduleTempDirectory = AUTOUPDATE_MODULE_TEMP_ROOT . '/stage-' . bin2hex(random_bytes(8));
+    $archiveFile = null;
     try {
-        $sourceDirectory = autoupdateExtractModuleArchive(AUTOUPDATE_MODULE_ARCHIVE, $moduleTempDirectory);
+        $archiveFile = autoupdateSaveArchive(githubRequest($downloadUrl), AUTOUPDATE_MODULE_TEMP_ROOT);
+        $sourceDirectory = autoupdateExtractModuleArchive($archiveFile, $moduleTempDirectory);
         if (!check_ogspy_version_bcopy(basename($moduleTempDirectory) . '/' . basename($sourceDirectory))) {
             throw new AutoupdateFilesystemException($lang['autoupdate_MaJ_errorversionogspy']);
         }
-        autoupdateApplyDirectory($sourceDirectory, './mod/' . $modRoot);
+        $result = null;
+        $backup = autoupdateApplyDirectory(
+            $sourceDirectory,
+            './mod/' . $modRoot,
+            null,
+            static function () use ($modRoot, &$result): void {
+                $result = upgrade_ogspy_mod($modRoot);
+            }
+        );
         echo '<p>' . htmlspecialchars($lang['autoupdate_MaJ_unzipok'], ENT_QUOTES, 'UTF-8') . '</p>';
-        echo upgrade_ogspy_mod($modRoot);
+        echo $result;
+        if ($backup !== null) {
+            echo '<p>Backup: ' . htmlspecialchars($backup, ENT_QUOTES, 'UTF-8') . '</p>';
+        }
     } catch (Throwable $exception) {
         $log->error('Module update failed', ['module' => $modRoot, 'exception' => $exception]);
         autoupdateDisplayUpgradeError($exception->getMessage());
     } finally {
         if (is_dir($moduleTempDirectory)) {
-            autoupdateRemoveTree($moduleTempDirectory);
+            try {
+                autoupdateRemoveTree($moduleTempDirectory);
+            } catch (Throwable $cleanupError) {
+                $log->error('Module staging cleanup failed', ['exception' => $cleanupError]);
+            }
         }
-        if (is_file(AUTOUPDATE_MODULE_ARCHIVE)) {
-            unlink(AUTOUPDATE_MODULE_ARCHIVE);
+        if ($archiveFile !== null && is_file($archiveFile) && !unlink($archiveFile)) {
+            $log->error('Module archive cleanup failed', ['archive' => $archiveFile]);
         }
     }
 } else {

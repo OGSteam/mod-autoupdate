@@ -21,6 +21,10 @@ $query = "SELECT `active` FROM `" . TABLE_MOD . "` WHERE `action`='autoupdate' A
 if (!$db->sql_numrows($db->sql_query($query))) {
     die("Mod Disabled");
 }
+if (($requiredVersion = autoupdateRequiredSelfUpdate()) !== null) {
+    autoupdateDisplaySelfUpdateRequired($requiredVersion, $lang);
+    return;
+}
 //TODO Améliorer ce contrôle
 
 $installed_mods = get_installed_mod_list();
