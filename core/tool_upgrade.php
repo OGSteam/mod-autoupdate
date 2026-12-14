@@ -1,182 +1,151 @@
 <?php
-global $user_data, $lang,$pub_confirmed,$pub_tool,$pub_tag,$pub_sub;
 
-/**
- * Autoupdate Tool upgrade File
- * @package [Mod] Autoupdate
- * @subpackage main
- * @author DarkNoon <darknoon@darkcity.fr>
- * @copyright Copyright &copy; 2016, https://ogsteam.eu/
- * @license https://opensource.org/licenses/gpl-license.php GNU Public License
- * @version 2.1.9
- */
+use Ogsteam\Ogspy\Model\Config_Model;
 
- use Ogsteam\Ogspy\Model\Config_Model;
+global $lang, $user_data, $log, $db, $table_prefix;
+
+const AUTOUPDATE_OGSPY_TARGET = 'ogspy';
+const AUTOUPDATE_OGSPY_TEMP_DIRECTORY = './mod/autoupdate/tmp/ogspy';
 
 if (!defined('IN_SPYOGAME')) {
-    die("Hacking attempt");
-}
-/**
- *Récupère les fonctions zip
- */
-$zip = new ZipArchive;
-
-require("views/page_header.php");
-
-if (!isset($pub_confirmed)) {
-    $pub_confirmed = "no";
+    die('Hacking attempt');
 }
 
-if ($user_data['admin'] == 1) {
+require_once 'views/page_header.php';
 
-    $toolroot = filter_var($pub_tool);
-    $tool_tag = filter_var($pub_tag);
+$requestMethod = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+$requestInput = $requestMethod === 'POST' ? $_POST : $_GET;
+$identifier = $requestInput['tool'] ?? null;
+$trustedTools = [AUTOUPDATE_OGSPY_TARGET];
 
-    $version = getRepositoryVersion('ogspy');
+$denial = $requestMethod === 'POST'
+    ? autoupdateValidateUpgradeExecution(
+        $user_data,
+        $requestMethod,
+        $requestInput,
+        'tool',
+        $trustedTools,
+        static fn(string $submittedToken): bool => token::statiCheckToken($submittedToken)
+    )
+    : autoupdateValidateUpgradeSelection($user_data, $requestInput, 'tool', $trustedTools);
 
-    $target_version = $version[$tool_tag];
+if ($denial !== null) {
+    autoupdateLogUpgradeDenial($denial, 'tool', $identifier);
+    autoupdateDisplayUpgradeError(autoupdateUpgradeDenialMessage($denial));
+    return;
+}
+if (autoupdateBlockedBySelfUpdate($requiredVersion = autoupdateRequiredSelfUpdate(), AUTOUPDATE_OGSPY_TARGET)) {
+    autoupdateDisplaySelfUpdateRequired($requiredVersion, $lang);
+    return;
+}
 
+$toolRoot = AUTOUPDATE_OGSPY_TARGET;
+$toolTag = (string)$requestInput['tag'];
+$versions = getRepositoryVersion('ogspy');
 
-    if ($pub_sub == "tool_upgrade" && $pub_confirmed == "yes") {
+if (!is_array($versions) || empty($versions[$toolTag])) {
+    $log->warning('No official OGSpy version available', ['tag' => $toolTag]);
+    autoupdateDisplayUpgradeError('No official OGSpy version is available for this channel.');
+    return;
+}
 
-        echo "<table class='og-table og-full-table'>" . "\n";
-        echo "<thead>" . "\n";
-        echo "\t" . '<tr>' . "\n";
-        echo "\t\t" . '<th>' . $lang['autoupdate_MaJ_rightscheck'] . '</th>' . "\n";
-        echo "\t" . '</tr>' . "\n";
-        echo "</thead>" . "\n";
-        if (!is_writeable(".")) {
-            die("Error: OGSpy folder must be writeable (755) " . __FILE__ . "(Ligne: " . __LINE__ . ")");
-        }
+$targetVersion = (string)$versions[$toolTag];
 
-        if ($tool_tag == 'beta') {
-            $toolzip = "https://github.com/OGSteam/" . $toolroot . "/releases/download/" . $version['beta'] . "/$toolroot-" . $version['beta'] . ".zip";
-        } else {
-            $toolzip = "https://github.com/OGSteam/" . $toolroot . "/releases/download/" . $version['release'] . "/$toolroot-" . $version['release'] . ".zip";
-        }
-        echo "<tbody>" . "\n";
-        echo "\t" . '<tr>' . "\n";
-        echo "\t\t" . '<td>' . $lang['autoupdate_MaJ_startdownload'] . '</td>' . "\n";
-        echo "\t" . '</tr>' . "\n";
+if ($requestMethod === 'POST') {
+    if (!is_writable('.') || !is_writable('./install')) {
+        $log->error('OGSpy update directories are not writable');
+        autoupdateDisplayUpgradeError('The OGSpy root and install directories must be writable.');
+        return;
+    }
 
-        $tool_file = github_Request($toolzip);
-        file_put_contents('./mod/autoupdate/tmp/' . $toolroot . '.zip', $tool_file);
+    $downloadUrl = 'https://github.com/OGSteam/'
+        . $toolRoot
+        . '/releases/download/'
+        . $targetVersion
+        . '/'
+        . $toolRoot
+        . '-'
+        . $targetVersion
+        . '.zip';
 
-        if (file_exists('./mod/autoupdate/tmp/' . $toolroot . '.zip')) {
+    echo "<table class='og-table og-full-table'>\n<thead>\n";
+    echo '<tr><th>' . $lang['autoupdate_MaJ_rightscheck'] . "</th></tr>\n</thead>\n<tbody>\n";
+    echo '<tr><td>' . $lang['autoupdate_MaJ_startdownload'] . "</td></tr>\n";
 
-            echo "\t" . '<tr>' . "\n";
-            if ($zip->open('./mod/autoupdate/tmp/' . $toolroot . '.zip')) {
-                echo "\t\t" . '<td>' . $lang['autoupdate_MaJ_downok'] . '</td>' . "\n";
-                echo "\t" . '</tr>' . "\n";
-
-                $zip->extractTo("./mod/autoupdate/tmp/" . $toolroot . "/"); //On extrait le mod dans le répertoire temporaire d'autoupdate
-                $zip->close();
-
-                unlink("./mod/autoupdate/tmp/" . $toolroot . ".zip");
-
-                $nom_répertoire = glob("./mod/autoupdate/tmp/" . $toolroot, GLOB_ONLYDIR); //On récupère le nom du répertoire
-                $folder = explode('/', $nom_répertoire[0]);
-                rcopy("./mod/autoupdate/tmp/" . $toolroot, ".");
-                rrmdir("./mod/autoupdate/tmp/" . $toolroot);
-
-                //On passe au script de mise à jour.
-                if (!is_writable("./install")) {
-                    die("Error: OGSpy install folder must be writeable (755) " . __FILE__ . "(Ligne: " . __LINE__ . ")");
-                }
-
-                //Disable Logs (Will not work due to chdir)
-                $Config_Model = new Config_Model();
-                $Config_Model->update_one(0, "debug_log");
-                $Config_Model->update_one(0, "log_phperror");
+    $archiveFile = null;
+    $stagingDirectory = AUTOUPDATE_OGSPY_TEMP_DIRECTORY . '-' . bin2hex(random_bytes(8));
+    try {
+        $archiveFile = autoupdateSaveArchive(githubRequest($downloadUrl), './mod/autoupdate/tmp');
+        $sourceDirectory = autoupdateExtractOgspyArchive($archiveFile, $stagingDirectory);
+        $backup = autoupdateApplyOverlay(
+            $sourceDirectory,
+            '.',
+            './autoupdate-backups',
+            static function () use ($db, $log, $table_prefix, $targetVersion): void {
+                $configModel = new Config_Model();
+                $configModel->update_one(0, 'debug_log');
+                $configModel->update_one(0, 'log_phperror');
                 generate_config_cache();
 
-                // Utilisation du système moderne de mise à jour d'OGSpy
-                echo "\t" . '<tr>' . "\n";
-                echo "\t\t" . '<td>Démarrage de la mise à jour automatique...</td>' . "\n";
-                echo "\t" . '</tr>' . "\n";
-                
-                try {
-                    // Chargement des classes modernes d'OGSpy
-                    require_once('./install/MigrationManager.php');
-                    require_once('./install/AutoUpgradeManager.php');
-                    require_once('./install/version.php');
-                    
-                    // Utilisation du logger global d'OGSpy
-                    global $log, $db, $table_prefix;
-                    
-                    // Création du gestionnaire de mise à jour automatique
-                    $autoUpgradeManager = new AutoUpgradeManager($db, $log, $table_prefix);
-                    
-                    // Exécution de la mise à jour
-                    $result = $autoUpgradeManager->checkAndUpgrade();
-                    
-                    echo "\t" . '<tr>' . "\n";
-                    if ($result['status'] === 'success') {
-                        echo "\t\t" . '<td style="color: green;">✓ ' . $lang['autoupdate_MaJ_uptodateok'] . '</td>' . "\n";
-                        if (!empty($result['migrations_count'])) {
-                            echo "\t" . '</tr>' . "\n";
-                            echo "\t" . '<tr>' . "\n";
-                            echo "\t\t" . '<td>Migrations appliquées: ' . (int)$result['migrations_count'] . '</td>' . "\n";
-                        }
-                    } else {
-                        echo "\t\t" . '<td style="color: red;">❌ Erreur: ' . htmlspecialchars($result['message'] ?? 'Erreur inconnue') . '</td>' . "\n";
-                    }
-                    echo "\t" . '</tr>' . "\n";
-                    
-                } catch (Exception $e) {
-                    echo "\t" . '<tr>' . "\n";
-                    echo "\t\t" . '<td style="color: red;">❌ Erreur lors de la mise à jour: ' . htmlspecialchars($e->getMessage()) . '</td>' . "\n";
-                    echo "\t" . '</tr>' . "\n";
-                }
-                
-                // Note: Le répertoire install/ n'est plus supprimé car il contient
-                // les classes modernes de gestion des migrations (MigrationManager, AutoUpgradeManager)
-
-                echo "\t" . '<tr>' . "\n";
-                echo "\t\t" . '<td>' . $lang['autoupdate_MaJ_unzipok'] . '</td>' . "\n";
-                echo "\t" . '</tr>' . "\n";
-                echo "\t" . '<tr>' . "\n";
-                echo "\t\t" . '<td><a href=index.php?action=autoupdate>' . $lang['autoupdate_tableau_back'] . '</a></td>' . "\n";
-                echo "\t" . '</tr>' . "\n";
-                echo "</tbody>" . "\n";
-                echo '</table>' . "\n";
-                echo '<br>' . "\n";
-                // Rechargement de la page
-                redirection("index.php");
-            } else {
-                echo "\t\t" . '<td><span style="color:red">' . $lang['autoupdate_MaJ_unzipnotok'] . '</span></td>' . "\n";
-                echo "\t" . '</tr>' . "\n";
-
+                require_once './install/MigrationManager.php';
+                require_once './install/AutoUpgradeManager.php';
+                require_once './mod/autoupdate/core/OgspyUpgrade.php';
+                $migrationManager = new MigrationManager($db, $log, $table_prefix);
+                $upgradeManager = new AutoUpgradeManager($db, $log, $table_prefix, $targetVersion);
+                autoupdateRunOgspyUpgrade($db, $table_prefix, $migrationManager, $upgradeManager);
+            }
+        );
+        echo '<tr><td>' . $lang['autoupdate_MaJ_uptodateok'] . '</td></tr>';
+        echo '<tr><td>Backup: ' . htmlspecialchars($backup, ENT_QUOTES, 'UTF-8') . '</td></tr>';
+    } catch (Throwable $exception) {
+        $log->error('OGSpy update or rollback failed', ['exception' => $exception]);
+        autoupdateDisplayUpgradeError($exception->getMessage());
+        echo '</tbody></table>';
+        return;
+    } finally {
+        if (is_dir($stagingDirectory)) {
+            try {
+                autoupdateRemoveTree($stagingDirectory);
+            } catch (Throwable $cleanupError) {
+                $log->error('OGSpy staging cleanup failed', ['exception' => $cleanupError]);
             }
         }
-    } else {
-        echo "<table class='og-table og-full-table'>" . "\n";
-        echo "<thead>" . "\n";
-        echo "\t" . '<tr>' . "\n";
-        echo "\t\t" . '<th><span style="color:red">' . $lang['autoupdate_MaJtool_wantbackup'] . '</span></th>' . "\n";
-        echo "\t" . '</tr>' . "\n";
-        echo "</thead>" . "\n";
-        echo "<tbody>" . "\n";
-        echo "\t" . '<tr>' . "\n";
-        echo "\t\t" . '<td>' . $lang['autoupdate_MaJtool_wantupdate'] . $toolroot . ' ' . $target_version . ' ?</td>' . "\n";
-        echo "\t" . '</tr>' . "\n";
-        echo "\t" . '<tr>' . "\n";
-        echo "\t\t" . '<th><a href="index.php?action=autoupdate&sub=tool_upgrade&confirmed=yes&tool=' . $toolroot . '&tag=' . $tool_tag . '">' . $lang['autoupdate_MaJ_linkupdate'] . '</a></th>' . "\n";
-        echo "\t" . '</tr>' . "\n";
-        echo "\t" . '<tr>' . "\n";
-        echo "\t\t" . '<td><a href=index.php?action=autoupdate>' . $lang['autoupdate_tableau_back'] . '</a></td>' . "\n";
-        echo "\t" . '</tr>' . "\n";
-        echo "</tbody>" . "\n";
-        echo '</table>' . "\n";
+        if ($archiveFile !== null && is_file($archiveFile) && !unlink($archiveFile)) {
+            $log->error('OGSpy archive cleanup failed', ['archive' => $archiveFile]);
+        }
     }
+
+    echo '</tbody></table>';
+    redirection('index.php');
 } else {
-    echo $lang['autoupdate_MaJ_rights'];
+    $csrfToken = token::staticGetToken(600, 'autoupdate_tool_upgrade');
+    ?>
+    <table class="og-table og-full-table">
+        <thead>
+        <tr>
+            <th><span style="color: red"><?= htmlspecialchars($lang['autoupdate_MaJtool_wantbackup'], ENT_QUOTES, 'UTF-8') ?></span></th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr>
+            <td><?= htmlspecialchars($lang['autoupdate_MaJtool_wantupdate'] . $toolRoot . ' ' . $targetVersion . ' ?', ENT_QUOTES, 'UTF-8') ?></td>
+        </tr>
+        <tr>
+            <td>
+                <form action="index.php?action=autoupdate&amp;sub=tool_upgrade" method="post">
+                    <input type="hidden" name="tool" value="<?= htmlspecialchars($toolRoot, ENT_QUOTES, 'UTF-8') ?>">
+                    <input type="hidden" name="tag" value="<?= htmlspecialchars($toolTag, ENT_QUOTES, 'UTF-8') ?>">
+                    <input type="hidden" name="confirmed" value="yes">
+                    <input type="hidden" name="token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
+                    <button class="og-button og-button-little" type="submit"><?= htmlspecialchars($lang['autoupdate_MaJ_linkupdate'], ENT_QUOTES, 'UTF-8') ?></button>
+                </form>
+            </td>
+        </tr>
+        </tbody>
+    </table>
+    <?php
 }
-?>
-<div style="text-align: center">
-    AutoUpdate<br>
-    <?= $lang['autoupdate_createdby'] . ' Jibus ' . $lang['autoupdate_and'] . ' Bartheleway' ?>
-</div>
-<?php
-require_once("views/page_tail.php");
-?>
+
+echo '<p><a href="index.php?action=autoupdate">'
+    . htmlspecialchars($lang['autoupdate_tableau_back'], ENT_QUOTES, 'UTF-8')
+    . '</a></p>';
