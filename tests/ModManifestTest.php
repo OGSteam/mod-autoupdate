@@ -26,9 +26,12 @@ final class ModManifestTest extends TestCase
         file_put_contents($this->directory . '/example/version.txt', "example\n1.2.0\nexample,Example,example,example,example.php,1,0\n4.0.0\n");
     }
 
-    private function composerManifest(?array $ogspy): void
+    private function composerManifest(?array $ogspy, ?string $version = '2.0.0'): void
     {
         $composer = ['name' => 'ogsteam/mod-example', 'extra' => $ogspy === null ? [] : ['ogspy' => $ogspy]];
+        if ($version !== null) {
+            $composer['version'] = $version;
+        }
         file_put_contents($this->directory . '/example/composer.json', json_encode($composer, JSON_THROW_ON_ERROR));
     }
 
@@ -37,7 +40,7 @@ final class ModManifestTest extends TestCase
         return [
             'title' => 'example', 'menu' => 'Example', 'action' => 'example',
             'root' => 'example', 'link' => 'example.php', 'active' => true,
-            'admin_only' => false, 'version' => '2.0.0', 'requires_ogspy' => '4.1.0',
+            'admin_only' => false, 'requires_ogspy' => '4.1.0',
         ];
     }
 
@@ -55,6 +58,24 @@ final class ModManifestTest extends TestCase
     public function testComposerWithoutOgspyMetadataIsRejected(): void
     {
         $this->composerManifest(null);
+
+        $this->expectException(UnexpectedValueException::class);
+        autoupdateLoadModManifest($this->directory . '/example');
+    }
+
+    public function testComposerWithoutTopLevelVersionIsRejected(): void
+    {
+        $this->composerManifest($this->ogspyMetadata(), null);
+
+        $this->expectException(UnexpectedValueException::class);
+        autoupdateLoadModManifest($this->directory . '/example');
+    }
+
+    public function testNestedVersionIsRejected(): void
+    {
+        $metadata = $this->ogspyMetadata();
+        $metadata['version'] = '2.0.0';
+        $this->composerManifest($metadata);
 
         $this->expectException(UnexpectedValueException::class);
         autoupdateLoadModManifest($this->directory . '/example');
@@ -106,16 +127,15 @@ final class ModManifestTest extends TestCase
         autoupdateLoadModManifest($this->directory . '/example', 'other');
     }
 
-    public function testBridgeAutoUpdateModuleUsesVersionTxtOnly(): void
+    public function testAutoUpdateModuleUsesComposerOnly(): void
     {
         $root = dirname(__DIR__);
-        self::assertFileDoesNotExist($root . '/composer.json');
-        $manifest = autoupdateLoadModManifest($root);
-        $versionLines = file($root . '/version.txt', FILE_IGNORE_NEW_LINES);
-        self::assertIsArray($versionLines);
-        self::assertArrayHasKey(1, $versionLines);
+        self::assertFileDoesNotExist($root . '/version.txt');
+        $manifest = autoupdateLoadModManifest($root, 'autoupdate');
+        $composer = json_decode(file_get_contents($root . '/composer.json'), true, 512, JSON_THROW_ON_ERROR);
         self::assertMatchesRegularExpression('/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/', $manifest['version']);
-        self::assertSame(trim($versionLines[1]), $manifest['version']);
-        self::assertSame('4.0.0', $manifest['requires_ogspy']);
+        self::assertSame($composer['version'], $manifest['version']);
+        self::assertSame('4.1.0', $manifest['requires_ogspy']);
+        self::assertSame("version.txt\n", file_get_contents($root . '/obsolete.list'));
     }
 }
