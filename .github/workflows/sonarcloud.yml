@@ -20,7 +20,7 @@ jobs:
           php-version: '8.4'
           coverage: xdebug
       - name: Install dependencies
-        run: composer install --prefer-dist --no-progress --no-interaction
+        run: COMPOSER=composer.ci.json composer install --prefer-dist --no-progress --no-interaction
       - name: Run PHPUnit with coverage
         run: php -d xdebug.mode=coverage vendor/bin/phpunit --coverage-clover=coverage.xml
       - name: SonarCloud Scan
