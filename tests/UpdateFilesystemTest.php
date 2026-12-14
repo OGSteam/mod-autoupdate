@@ -390,7 +390,10 @@ final class UpdateFilesystemTest extends TestCase
         self::assertFileDoesNotExist($this->directory . '/target/old.php');
         self::assertSame('keep', file_get_contents($this->directory . '/target/local.txt'));
         self::assertSame('obsolete', file_get_contents($backup . '/files/old.php'));
-        self::assertSame(['index.php', 'install/obsolete.list'], json_decode(file_get_contents($backup . '/new-files.json'), true));
+        $newFiles = json_decode(file_get_contents($backup . '/new-files.json'), true);
+        self::assertIsArray($newFiles);
+        sort($newFiles);
+        self::assertSame(['index.php', 'install/obsolete.list'], $newFiles);
     }
 
     public function testObsoleteListRejectsTraversalBeforeChangingInstallation(): void
