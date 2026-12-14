@@ -90,7 +90,7 @@ if ($requestMethod === 'POST') {
     try {
         $archiveFile = autoupdateSaveArchive(githubRequest($downloadUrl), AUTOUPDATE_MODULE_TEMP_ROOT);
         $sourceDirectory = autoupdateExtractModuleArchive($archiveFile, $moduleTempDirectory);
-        if (!check_ogspy_version_bcopy(basename($moduleTempDirectory) . '/' . basename($sourceDirectory))) {
+        if (!check_ogspy_version_bcopy(basename($moduleTempDirectory) . '/' . basename($sourceDirectory), $modRoot)) {
             throw new AutoupdateFilesystemException($lang['autoupdate_MaJ_errorversionogspy']);
         }
         $result = null;
