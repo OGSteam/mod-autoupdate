@@ -111,7 +111,11 @@ final class ModManifestTest extends TestCase
         $root = dirname(__DIR__);
         self::assertFileDoesNotExist($root . '/composer.json');
         $manifest = autoupdateLoadModManifest($root);
-        self::assertSame('3.2.7', $manifest['version']);
+        $versionLines = file($root . '/version.txt', FILE_IGNORE_NEW_LINES);
+        self::assertIsArray($versionLines);
+        self::assertArrayHasKey(1, $versionLines);
+        self::assertMatchesRegularExpression('/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/', $manifest['version']);
+        self::assertSame(trim($versionLines[1]), $manifest['version']);
         self::assertSame('4.0.0', $manifest['requires_ogspy']);
     }
 }
