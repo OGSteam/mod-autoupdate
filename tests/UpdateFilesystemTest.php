@@ -39,6 +39,23 @@ final class UpdateFilesystemTest extends TestCase
         self::assertSame('1.0', file_get_contents($source . '/version.txt'));
     }
 
+    public function testComposerArchiveIsExtractedUnderSingleRoot(): void
+    {
+        $path = $this->archive(['owner-mod-example/composer.json' => '{"extra":{"ogspy":{}}}']);
+        $source = autoupdateExtractModuleArchive($path, $this->directory . '/stage');
+        self::assertFileExists($source . '/composer.json');
+    }
+
+    public function testArchiveWithBothManifestsIsRejected(): void
+    {
+        $path = $this->archive([
+            'owner-mod-example/composer.json' => '{}',
+            'owner-mod-example/version.txt' => '1.0',
+        ]);
+        $this->expectException(AutoupdateFilesystemException::class);
+        autoupdateExtractModuleArchive($path, $this->directory . '/stage');
+    }
+
     public function testOgspyReleaseIsDeployedFromArchiveRoot(): void
     {
         $path = $this->archive([

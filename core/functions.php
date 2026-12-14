@@ -14,6 +14,8 @@ if (!defined('IN_SPYOGAME')) {
     die("Hacking attempt");
 }
 
+require_once __DIR__ . '/ModManifest.php';
+
 /**
  * Returns an array of installed mods with their name, root, and version.
  * Each entry in the array is an associative array with keys 'name', 'root', and 'version'.
@@ -188,46 +190,25 @@ function tableau($tableau, string $type = "maj")
  * @param $mod_folder
  * @return bool
  */
-function check_ogspy_version_bcopy($mod_folder)
+function check_ogspy_version_bcopy($mod_folder, ?string $expectedRoot = null)
 {
     global $server_config, $log;
-    // verification sur le fichier .txt
-    $filename = 'mod/autoupdate/tmp/' . $mod_folder . '/version.txt';
-
-    // On récupère les données du fichier version.txt
-
-    if (!file_exists($filename)) {
-        $log->error("Module version.txt file missing", [
+    $directory = 'mod/autoupdate/tmp/' . $mod_folder;
+    try {
+        $manifest = autoupdateLoadModManifest($directory, $expectedRoot);
+    } catch (Throwable $exception) {
+        $log->error('Invalid module manifest', [
             'module' => $mod_folder,
-            'expected_file' => $filename,
-            'action' => 'check_ogspy_version_bcopy',
-            'message' => "Version file version.txt not found in temporary directory for module {$mod_folder}"
+            'error' => $exception->getMessage(),
         ]);
         return false;
     }
-    $file = file($filename);
 
-    //Version Minimale OGSpy (Ligne 3)
-    /** @var string $mod_required_ogspy */
-    if (isset($file[3])) {
-        $mod_required_ogspy = trim($file[3]);
-        if (version_compare($mod_required_ogspy, $server_config["version"]) > 0) {
-            $log->error("Insufficient OGSpy version for module", [
-                'module' => $mod_folder,
-                'required_version' => $mod_required_ogspy,
-                'current_version' => $server_config["version"],
-                'action' => 'check_ogspy_version_bcopy',
-                'message' => "Module {$mod_folder} requires OGSpy version {$mod_required_ogspy} minimum, but current version is {$server_config['version']}"
-            ]);
-            return false;
-        }
-    } else {
-        $log->warning("Invalid or incomplete module version.txt file", [
+    if (version_compare($manifest['requires_ogspy'], $server_config['version']) > 0) {
+        $log->error('Insufficient OGSpy version for module', [
             'module' => $mod_folder,
-            'file' => $filename,
-            'issue' => 'missing_line_3_version',
-            'action' => 'check_ogspy_version_bcopy',
-            'message' => "Version.txt file for module {$mod_folder} does not contain required OGSpy minimum version on line 3"
+            'required_version' => $manifest['requires_ogspy'],
+            'current_version' => $server_config['version'],
         ]);
         return false;
     }

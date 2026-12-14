@@ -9,6 +9,9 @@ Ce module permet de télécharger et de mettre à jour OGSpy et ses modules
 
 ## Configuration
 
+Cette version intermédiaire conserve uniquement `version.txt` comme manifeste du module AutoUpdate. Elle sait télécharger des modules utilisant `composer.json` avec `extra.ogspy` ou l'ancien `version.txt` ; une archive qui contient les deux est refusée. Elle doit être publiée avant les modules qui migrent vers Composer.
+
+
 Aucune configuration à réaliser même si des options sont disponibles pour afficher les versions développeur.
 
 Autoupdate utilise l'accès public de GitHub. Il récupère toutes les pages de résultats, avec 100 dépôts par page, mais ne découvre que les dépôts publics.
