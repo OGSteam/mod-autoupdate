@@ -55,6 +55,8 @@ $pub_sub = $sub;
 
 ?>
 
+<link rel="stylesheet" href="mod/autoupdate/autoupdate.css">
+
 <div class="og-msg ">
     <h3 class="og-title">Autoupdate</h3>
     <p class="og-content">Autoupdate permet d'installer ou de mettre à jour vos modules OGSpy</p>
