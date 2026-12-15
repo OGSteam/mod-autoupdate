@@ -40,7 +40,8 @@ function autoupdateDisplaySelfUpdateRequired(string $version, array $lang): void
     $message = $lang['autoupdate_self_update_required']
         ?? 'Update Autoupdate before installing or updating OGSpy or other modules.';
     $action = $lang['autoupdate_self_update_action'] ?? 'Update Autoupdate';
-    echo '<p class="og-error">' . htmlspecialchars($message, ENT_QUOTES, 'UTF-8') . ' '
-        . '<a href="index.php?action=autoupdate&amp;sub=mod_upgrade&amp;mod=autoupdate&amp;tag=release">'
-        . htmlspecialchars($action . ' ' . $version, ENT_QUOTES, 'UTF-8') . '</a></p>';
+    echo '<div class="og-msg og-msg-warning autoupdate-update-required"><p>'
+        . htmlspecialchars($message, ENT_QUOTES, 'UTF-8') . '</p>'
+        . '<a class="og-button" href="index.php?action=autoupdate&amp;sub=mod_upgrade&amp;mod=autoupdate&amp;tag=release">'
+        . htmlspecialchars($action . ' ' . $version, ENT_QUOTES, 'UTF-8') . '</a></div>';
 }
