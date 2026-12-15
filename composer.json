@@ -1,6 +1,6 @@
 {
     "name" : "ogsteam/mod-autoupdate",
-    "version" : "3.2.10",
+    "version" : "3.2.11",
     "description" : "OGSpy module that helps you to keep latest versions for all OGSteam Tools",
     "type" : "ogspy-mod",
     "keywords" : [ "ogspy" ],
