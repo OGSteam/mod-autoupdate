@@ -4,7 +4,7 @@ Ce module permet de télécharger et de mettre à jour OGSpy et ses modules
 
 ## Pré Requis
 
-* Nécessite OGSpy 3.3.2 [Dépot OGSpy](https://github.com/ogsteam/ogspy)
+* Nécessite OGSpy 4.1.0 [Dépôt OGSpy](https://github.com/ogsteam/ogspy)
 * Modules PHP requies : json_decode, zip and enable allow_url_fopen
 
 ## Configuration
@@ -12,6 +12,10 @@ Ce module permet de télécharger et de mettre à jour OGSpy et ses modules
 Aucune configuration à réaliser même si des options sont disponibles pour afficher les versions développeur.
 
 Autoupdate utilise l'accès public de GitHub. Il récupère toutes les pages de résultats, avec 100 dépôts par page, mais ne découvre que les dépôts publics.
+
+## Métadonnées des modules
+
+AutoUpdate accepte `composer.json` avec une section `extra.ogspy` décrivant le module, ou l'ancien `version.txt`. Un module ne doit pas contenir les deux fichiers. Un `composer.json` sans section `extra.ogspy` valide bloque la mise à jour. La version minimale d'OGSpy est indiquée par `requires_ogspy` ; le dossier et le fichier d'entrée doivent correspondre au module téléchargé. Le fichier `obsolete.list` d'AutoUpdate retire l'ancien `version.txt` lors de la mise à jour vers ce format.
 
 ## Fichiers obsolètes
 

@@ -96,8 +96,13 @@ function autoupdateExtractArchive(string $archiveFile, string $destination, bool
 function autoupdateExtractModuleArchive(string $archiveFile, string $destination): string
 {
     $source = autoupdateExtractArchive($archiveFile, $destination, true);
-    if (!is_file($source . '/version.txt')) {
-        throw new AutoupdateFilesystemException('Module archive has no version.txt.');
+    $hasComposer = is_file($source . '/composer.json');
+    $hasVersionTxt = is_file($source . '/version.txt');
+    if ($hasComposer && $hasVersionTxt) {
+        throw new AutoupdateFilesystemException('Module archive contains both composer.json and version.txt.');
+    }
+    if (!$hasComposer && !$hasVersionTxt) {
+        throw new AutoupdateFilesystemException('Module archive has no composer.json or version.txt.');
     }
     return $source;
 }

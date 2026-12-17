@@ -1,5 +1,6 @@
 {
     "name" : "ogsteam/mod-autoupdate",
+    "version" : "3.2.8",
     "description" : "OGSpy module that helps you to keep latest versions for all OGSteam Tools",
     "type" : "ogspy-mod",
     "keywords" : [ "ogspy" ],
@@ -13,8 +14,8 @@
         }
     ],
     "require" : {
-        "php" : ">=8.1",
-        "ogsteam/ogspy" : ">=3.3.6"
+        "php" : ">=8.3",
+        "ogsteam/ogspy" : ">=4.1.0"
     },
     "require-dev" : {
         "phpunit/phpunit" : "^10.5"
@@ -23,16 +24,16 @@
         "test" : "phpunit --configuration phpunit.xml --no-coverage"
     },
     "extra" : {
-            "install_script": "install.php",
-            "update_script": "update.php",
-            "uninstall_script": "uninstall.php",
-            "mod_title": "autoupdate",
-            "menu_title" : "AutoUpdate",
-            "action_name" : "autoupdate",
-            "folder_name" : "autoupdate",
-            "action_file" : "autoupdate.php",
-            "active" : true,
-            "admin" : true
+        "ogspy": {
+            "title": "autoupdate",
+            "menu": "AutoUpdate",
+            "action": "autoupdate",
+            "root": "autoupdate",
+            "link": "autoupdate.php",
+            "active": true,
+            "admin_only": true,
+            "requires_ogspy": "4.1.0"
+        }
     },
     "homepage" : "https://github.com/ogsteam/mod-autoupdate",
     "support": {
