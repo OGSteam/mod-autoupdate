@@ -16,6 +16,10 @@ Aucune configuration à réaliser même si des options sont disponibles pour aff
 
 Autoupdate utilise l'accès public de GitHub. Il récupère toutes les pages de résultats, avec 100 dépôts par page, mais ne découvre que les dépôts publics.
 
+## Métadonnées des modules
+
+AutoUpdate accepte `composer.json` avec une section `extra.ogspy` décrivant le module, ou l'ancien `version.txt`. Un module ne doit pas contenir les deux fichiers. Un `composer.json` sans section `extra.ogspy` valide bloque la mise à jour. La version minimale d'OGSpy est indiquée par `requires_ogspy` ; le dossier et le fichier d'entrée doivent correspondre au module téléchargé. Le fichier `obsolete.list` d'AutoUpdate retire l'ancien `version.txt` lors de la mise à jour vers ce format.
+
 ## Fichiers obsolètes
 
 Une version peut fournir un fichier `obsolete.list` à la racine d'un module, ou `install/obsolete.list` pour OGSpy. Chaque ligne contient le chemin relatif d'un fichier à retirer. Les lignes vides et celles qui commencent par `#` sont ignorées. Les fichiers absents de cette liste sont conservés, même s'ils ne figurent plus dans l'archive. Les chemins sont vérifiés avant la mise à jour ; les fichiers retirés restent dans la sauvegarde et sont restaurés si la mise à jour échoue. Pour OGSpy, la liste ne peut désigner que des fichiers, pas des répertoires.
