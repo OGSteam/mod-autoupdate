@@ -25,13 +25,20 @@ function autoupdateLoadModManifest(string $directory, ?string $expectedRoot = nu
             if (!is_array($mod)) {
                 throw new UnexpectedValueException('Invalid extra.ogspy metadata.');
             }
-            $mod['version'] = $composer['version'] ?? null;
-            foreach (['title', 'menu', 'action', 'root', 'link', 'version', 'requires_ogspy'] as $field) {
+            foreach (['title', 'menu', 'action', 'root', 'link', 'requires_ogspy'] as $field) {
                 if (!isset($mod[$field]) || !is_string($mod[$field]) || trim($mod[$field]) === '') {
                     throw new UnexpectedValueException("Invalid extra.ogspy.$field metadata.");
                 }
                 $mod[$field] = trim($mod[$field]);
             }
+            if (array_key_exists('version', $mod)) {
+                throw new UnexpectedValueException('Module version must be at composer.json.version.');
+            }
+            $version = $composer['version'] ?? null;
+            if (!is_string($version) || trim($version) === '') {
+                throw new UnexpectedValueException('Invalid composer.json.version metadata.');
+            }
+            $mod['version'] = trim($version);
             foreach (['active', 'admin_only'] as $field) {
                 if (!in_array($mod[$field] ?? null, [true, false, 0, 1, '0', '1'], true)) {
                     throw new UnexpectedValueException("Invalid extra.ogspy.$field metadata.");

@@ -9,6 +9,9 @@ Ce module permet de télécharger et de mettre à jour OGSpy et ses modules
 
 ## Configuration
 
+AutoUpdate utilise `composer.json` avec `extra.ogspy` comme seul manifeste. La version 3.2.10 se trouve dans `composer.json.version`, à côté de `name`, et non dans `extra.ogspy`. Il continue à accepter les modules qui utilisent uniquement l'ancien `version.txt` ; une archive qui contient les deux est refusée. `obsolete.list` retire l'ancien `version.txt` lors de la mise à jour.
+
+
 Aucune configuration à réaliser même si des options sont disponibles pour afficher les versions développeur.
 
 Autoupdate utilise l'accès public de GitHub. Il récupère toutes les pages de résultats, avec 100 dépôts par page, mais ne découvre que les dépôts publics.

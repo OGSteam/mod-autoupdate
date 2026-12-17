@@ -1,4 +1,6 @@
 *.json
+!composer.ci.json
+composer.ci.lock
 tmp/*
 /vendor/
 .phpunit.result.cache

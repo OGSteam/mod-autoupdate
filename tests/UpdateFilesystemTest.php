@@ -39,28 +39,19 @@ final class UpdateFilesystemTest extends TestCase
         self::assertSame('1.0', file_get_contents($source . '/version.txt'));
     }
 
-    public function testComposerModuleArchiveIsExtractedWithoutVersionTxt(): void
+    public function testComposerArchiveIsExtractedUnderSingleRoot(): void
     {
-        $composer = ['extra' => ['ogspy' => [
-            'title' => 'example', 'menu' => 'Example', 'action' => 'example',
-            'root' => 'example', 'link' => 'example.php', 'active' => true,
-            'admin_only' => false, 'version' => '2.0.0', 'requires_ogspy' => '4.1.0',
-        ]]];
-        $path = $this->archive([
-            'owner-mod-example/composer.json' => json_encode($composer, JSON_THROW_ON_ERROR),
-            'owner-mod-example/example.php' => '<?php',
-        ]);
+        $path = $this->archive(['owner-mod-example/composer.json' => '{"extra":{"ogspy":{}}}']);
         $source = autoupdateExtractModuleArchive($path, $this->directory . '/stage');
         self::assertFileExists($source . '/composer.json');
     }
 
-    public function testArchiveWithBothManifestFormatsIsRejected(): void
+    public function testArchiveWithBothManifestsIsRejected(): void
     {
         $path = $this->archive([
             'owner-mod-example/composer.json' => '{}',
-            'owner-mod-example/version.txt' => 'legacy',
+            'owner-mod-example/version.txt' => '1.0',
         ]);
-
         $this->expectException(AutoupdateFilesystemException::class);
         autoupdateExtractModuleArchive($path, $this->directory . '/stage');
     }
@@ -399,7 +390,10 @@ final class UpdateFilesystemTest extends TestCase
         self::assertFileDoesNotExist($this->directory . '/target/old.php');
         self::assertSame('keep', file_get_contents($this->directory . '/target/local.txt'));
         self::assertSame('obsolete', file_get_contents($backup . '/files/old.php'));
-        self::assertSame(['index.php', 'install/obsolete.list'], json_decode(file_get_contents($backup . '/new-files.json'), true));
+        $newFiles = json_decode(file_get_contents($backup . '/new-files.json'), true);
+        self::assertIsArray($newFiles);
+        sort($newFiles);
+        self::assertSame(['index.php', 'install/obsolete.list'], $newFiles);
     }
 
     public function testObsoleteListRejectsTraversalBeforeChangingInstallation(): void
